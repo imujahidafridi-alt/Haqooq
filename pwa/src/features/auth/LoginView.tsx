@@ -31,6 +31,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     setLoading(true);
     try {
       const profile = await loginUser(email, password);
+      useUiStore.getState().setActiveTab(profile.role === 'lawyer' ? 'feed' : 'cases');
       setUser(profile);
       addToast(`Welcome back, ${profile.displayName || 'Member'}!`, 'success');
     } catch (err: any) {
@@ -44,6 +45,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     setGoogleLoading(true);
     try {
       const profile = await signInWithGoogle(undefined, false);
+      useUiStore.getState().setActiveTab(profile.role === 'lawyer' ? 'feed' : 'cases');
       setUser(profile);
       addToast(`Signed in as ${profile.displayName || 'Member'}`, 'success');
     } catch (err: any) {

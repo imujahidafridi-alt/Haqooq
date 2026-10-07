@@ -56,7 +56,7 @@ export const App: React.FC = () => {
           (docSnap) => {
             clearTimeout(safetyTimer);
             if (docSnap.exists()) {
-              const profileData = docSnap.data() as UserProfile | LawyerProfile;
+              const profileData = { id: docSnap.id, ...docSnap.data() } as UserProfile | LawyerProfile;
               setUser(profileData);
             } else {
               // Minimal fallback
@@ -96,6 +96,23 @@ export const App: React.FC = () => {
       unsubscribeAuth();
     };
   }, [setUser, setLoading]);
+
+  // Path Protection & Role Guard: Ensure activeTab is strictly authorized for the current user role
+  useEffect(() => {
+    if (!user) return;
+
+    if (user.role === 'lawyer') {
+      const lawyerAllowedTabs = ['feed', 'my_cases', 'pro', 'search', 'inbox', 'profile'];
+      if (!lawyerAllowedTabs.includes(activeTab)) {
+        setActiveTab('feed');
+      }
+    } else if (user.role === 'client') {
+      const clientAllowedTabs = ['cases', 'post', 'search', 'inbox', 'profile'];
+      if (!clientAllowedTabs.includes(activeTab)) {
+        setActiveTab('cases');
+      }
+    }
+  }, [user?.role, activeTab, setActiveTab]);
 
   // Handle starting a chat from advocate directory or proposals
   const handleStartChat = (chatId: string, chatTitle: string) => {
@@ -178,23 +195,6 @@ export const App: React.FC = () => {
       </>
     );
   }
-
-  // Path Protection & Role Guard: Ensure activeTab is strictly authorized for the current user role
-  useEffect(() => {
-    if (!user) return;
-
-    if (user.role === 'lawyer') {
-      const lawyerAllowedTabs = ['feed', 'my_cases', 'pro', 'search', 'inbox', 'profile'];
-      if (!lawyerAllowedTabs.includes(activeTab)) {
-        setActiveTab('feed');
-      }
-    } else if (user.role === 'client') {
-      const clientAllowedTabs = ['cases', 'post', 'search', 'inbox', 'profile'];
-      if (!clientAllowedTabs.includes(activeTab)) {
-        setActiveTab('cases');
-      }
-    }
-  }, [user?.role, activeTab, setActiveTab]);
 
   // Main Authenticated Application with Strict Role Route Protection
   const renderCurrentView = () => {

@@ -65,7 +65,7 @@ export const CaseFeedView: React.FC = () => {
   }, [user]);
 
   const filteredCases = cases.filter((c) => {
-    if (selectedCategory !== 'All' && !c.category.toLowerCase().includes(selectedCategory.toLowerCase())) {
+    if (selectedCategory !== 'All' && !(c.category || '').toLowerCase().includes(selectedCategory.toLowerCase())) {
       return false;
     }
     if (selectedCity !== 'All') {

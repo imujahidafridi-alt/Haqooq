@@ -76,6 +76,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
         city,
         role === 'lawyer' ? selectedSpecs : undefined
       );
+      useUiStore.getState().setActiveTab(role === 'lawyer' ? 'feed' : 'cases');
       setUser(profile);
       addToast(`Account created! Welcome to Haqooq, ${displayName}.`, 'success');
     } catch (err: any) {
@@ -93,6 +94,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
         true,
         role === 'lawyer' ? { city, specialization: selectedSpecs } : { city }
       );
+      useUiStore.getState().setActiveTab(profile.role === 'lawyer' ? 'feed' : 'cases');
       setUser(profile);
       addToast(`Account registered with Google as ${profile.displayName}!`, 'success');
     } catch (err: any) {
