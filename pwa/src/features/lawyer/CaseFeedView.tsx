@@ -1,29 +1,103 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useAuthStore } from '../../store/authStore';
 import { useUiStore } from '../../store/uiStore';
-import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
-import { Badge } from '../../components/common/Badge';
-import { Avatar } from '../../components/common/Avatar';
 import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
-import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ProposalSubmitModal } from './ProposalSubmitModal';
 import { getOpenCases, getLawyerBiddedCaseIds } from '../../services/marketplaceService';
 import { LegalCase } from '../../types/models';
 import { CANONICAL_PRACTICE_AREAS, CITIES } from '../../constants/legalDomains';
-import { 
-  Compass, 
-  Send, 
-  Clock, 
-  Coins, 
-  Building2, 
-  Calendar, 
-  AlertCircle, 
-  Check, 
-  Flag,
-  FileText 
+import {
+  Compass,
+  Send,
+  Clock,
+  MapPin,
+  AlertCircle,
+  Check,
+  Search,
+  SlidersHorizontal,
+  X,
+  ArrowRight,
 } from 'lucide-react';
+
+const PAGE_SIZE = 9;
+
+type SortOption = 'newest' | 'budget' | 'closing';
+
+const SORT_OPTIONS: { value: SortOption; label: string }[] = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'budget', label: 'Budget: high to low' },
+  { value: 'closing', label: 'Closing soon' },
+];
+
+const selectClass =
+  'h-10 w-full lg:w-auto px-3.5 bg-white border border-slate-200 hover:border-slate-300 rounded-xl text-slate-700 text-xs sm:text-sm font-semibold focus:border-[#1A365D] focus:ring-2 focus:ring-[#1A365D]/10 outline-none transition-all cursor-pointer';
+
+const toMillis = (value: unknown): number | null => {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value && typeof (value as any).toMillis === 'function') return (value as any).toMillis();
+  if (value && typeof (value as any).seconds === 'number') return (value as any).seconds * 1000;
+  return null;
+};
+
+const timeAgo = (value?: number): string => {
+  const ts = toMillis(value);
+  if (!ts) return '';
+  const minutes = Math.floor((Date.now() - ts) / 60000);
+  if (minutes < 1) return 'Just posted';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+};
+
+const closingLabel = (value?: number): string | null => {
+  const ts = toMillis(value);
+  if (!ts) return null;
+  const hours = (ts - Date.now()) / 36e5;
+  if (hours <= 0) return null;
+  if (hours < 1) return `Closes in ${Math.max(1, Math.round(hours * 60))} min`;
+  if (hours < 24) return `Closes in ${Math.round(hours)}h`;
+  if (hours < 72) return `Closes in ${Math.round(hours / 24)}d`;
+  return null;
+};
+
+const budgetOf = (item: LegalCase): number =>
+  item.budgetAmount ?? item.budget ?? 0;
+
+const budgetLabel = (item: LegalCase): string =>
+  item.budgetType === 'fixed' && item.budgetAmount
+    ? `PKR ${item.budgetAmount.toLocaleString()}`
+    : 'Open to offers';
+
+const courtLabel = (item: LegalCase): string | null => {
+  switch (item.courtLevel) {
+    case 'high_court':
+      return 'High Court';
+    case 'supreme_court':
+      return 'Supreme Court';
+    case 'district':
+      return 'District Court';
+    case 'tribunal':
+      return 'Tribunal';
+    default:
+      return null;
+  }
+};
+
+const CardSkeleton: React.FC = () => (
+  <div className="bg-white rounded-2xl border border-slate-200/80 p-5 animate-pulse">
+    <div className="h-2.5 w-24 rounded-full bg-slate-100" />
+    <div className="mt-3 h-4 w-4/5 rounded-full bg-slate-200" />
+    <div className="mt-2 h-4 w-3/5 rounded-full bg-slate-100" />
+    <div className="mt-4 h-3 w-2/5 rounded-full bg-slate-100" />
+    <div className="mt-4 h-16 rounded-xl bg-slate-50" />
+    <div className="mt-4 h-9 rounded-xl bg-slate-100" />
+  </div>
+);
 
 export const CaseFeedView: React.FC = () => {
   const { user } = useAuthStore();
@@ -34,14 +108,18 @@ export const CaseFeedView: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   // Filters
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedCity, setSelectedCity] = useState<string>('All');
+  const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [onlyUnbidded, setOnlyUnbidded] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   // Modals
   const [proposalCase, setProposalCase] = useState<LegalCase | null>(null);
   const [briefCase, setBriefCase] = useState<LegalCase | null>(null);
 
-  const credits = (user as any)?.credits ?? 0;
   const isVerified = user?.status === 'verified';
 
   const loadFeed = async () => {
@@ -49,12 +127,12 @@ export const CaseFeedView: React.FC = () => {
     try {
       const [openCases, bids] = await Promise.all([
         getOpenCases(50),
-        user ? getLawyerBiddedCaseIds(user.id) : Promise.resolve([])
+        user ? getLawyerBiddedCaseIds(user.id) : Promise.resolve([]),
       ]);
       setCases(openCases);
       setBiddedIds(new Set(bids));
     } catch (e) {
-      addToast('Could not load marketplace feed.', 'error');
+      addToast('Could not load the case list.', 'error');
     } finally {
       setLoading(false);
     }
@@ -64,21 +142,77 @@ export const CaseFeedView: React.FC = () => {
     loadFeed();
   }, [user]);
 
-  const filteredCases = cases.filter((c) => {
-    if (selectedCategory !== 'All' && !(c.category || '').toLowerCase().includes(selectedCategory.toLowerCase())) {
-      return false;
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [searchQuery, selectedCategory, selectedCity, sortBy, onlyUnbidded]);
+
+  const filteredCases = useMemo(() => {
+    const term = searchQuery.trim().toLowerCase();
+
+    const result = cases.filter((item) => {
+      if (
+        selectedCategory !== 'All' &&
+        !(item.category || '').toLowerCase().includes(selectedCategory.toLowerCase())
+      ) {
+        return false;
+      }
+
+      if (selectedCity !== 'All') {
+        const target = selectedCity.toLowerCase();
+        const city = (item.jurisdictionCity || item.city || '').toLowerCase();
+        if (!city.includes(target)) return false;
+      }
+
+      if (onlyUnbidded && biddedIds.has(item.id)) return false;
+
+      if (term) {
+        const haystack = `${item.title || ''} ${item.description || ''} ${item.category || ''} ${
+          item.jurisdictionCity || item.city || ''
+        }`.toLowerCase();
+        if (!haystack.includes(term)) return false;
+      }
+
+      return true;
+    });
+
+    if (sortBy === 'budget') {
+      result.sort((a, b) => budgetOf(b) - budgetOf(a));
+    } else if (sortBy === 'closing') {
+      result.sort((a, b) => {
+        const aClose = toMillis(a.targetResponseAt) ?? Number.MAX_SAFE_INTEGER;
+        const bClose = toMillis(b.targetResponseAt) ?? Number.MAX_SAFE_INTEGER;
+        return aClose - bClose;
+      });
+    } else {
+      result.sort(
+        (a, b) => (toMillis(b.createdAt) ?? 0) - (toMillis(a.createdAt) ?? 0)
+      );
     }
-    if (selectedCity !== 'All') {
-      const target = selectedCity.toLowerCase();
-      const inCity = (c.jurisdictionCity || c.city || '').toLowerCase();
-      if (!inCity.includes(target)) return false;
-    }
-    return true;
-  });
+
+    return result;
+  }, [cases, searchQuery, selectedCategory, selectedCity, sortBy, onlyUnbidded, biddedIds]);
+
+  const visibleCases = filteredCases.slice(0, visibleCount);
+
+  const activeFilterCount =
+    (selectedCity !== 'All' ? 1 : 0) +
+    (selectedCategory !== 'All' ? 1 : 0) +
+    (onlyUnbidded ? 1 : 0);
+
+  const hasActiveFilters =
+    activeFilterCount > 0 || searchQuery.trim().length > 0 || sortBy !== 'newest';
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setSelectedCategory('All');
+    setSelectedCity('All');
+    setSortBy('newest');
+    setOnlyUnbidded(false);
+  };
 
   return (
-    <div className="py-6 sm:py-8 space-y-6">
-      {/* Verification Warning Banner */}
+    <div className="space-y-6">
+      {/* Verification notice */}
       {!isVerified && (
         <div className="bg-amber-50 border border-amber-200/90 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
           <div className="flex items-center gap-3">
@@ -87,210 +221,306 @@ export const CaseFeedView: React.FC = () => {
             </div>
             <div>
               <div className="font-bold text-amber-900 text-sm sm:text-base">
-                Advocate Bar Council Verification Pending
+                Your account is still being verified
               </div>
               <div className="text-xs sm:text-sm text-amber-700 mt-0.5">
-                Your legal license is being authenticated against Bar Council records. You can explore briefs; bidding unlocks once verified.
+                You can browse cases now. Sending proposals unlocks once your
+                verification is complete.
               </div>
-            </div>
-          </div>
-          <Button size="sm" variant="secondary" onClick={() => setActiveTab('profile')} className="self-start sm:self-auto shrink-0">
-            Check Verification Status
-          </Button>
-        </div>
-      )}
-
-      {/* Feed Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200">
-        <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1A365D] uppercase tracking-wider bg-blue-50 px-3 py-1 rounded-full">
-            <Compass size={14} />
-            <span>Advocate Marketplace</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1A365D] tracking-tight mt-1">
-            Open Legal Marketplace
-          </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Browse real-time client matters, analyze jurisdiction specifics, and submit competitive retainer bids.
-          </p>
-        </div>
-
-        {/* Bidding Credits Balance Banner */}
-        <div className="flex items-center gap-4 bg-white border border-slate-200 px-4 py-2.5 rounded-2xl shadow-xs self-start sm:self-auto">
-          <div>
-            <div className="text-[11px] text-slate-400 font-bold uppercase tracking-wider">
-              Bidding Balance
-            </div>
-            <div className="text-lg font-extrabold text-[#1A365D]">
-              {credits} Credits
             </div>
           </div>
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => setActiveTab('pro')}
-            icon={<Coins size={14} />}
+            onClick={() => setActiveTab('profile')}
+            className="self-start sm:self-auto shrink-0"
           >
-            Get Credits
+            Check status
           </Button>
         </div>
+      )}
+
+      {/* Page heading */}
+      <div>
+        <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#8C6D3B] uppercase tracking-wider">
+          <Compass size={14} />
+          <span>Case Marketplace</span>
+        </div>
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1A365D] tracking-tight mt-1">
+          Open Cases
+        </h1>
+        <p className="text-sm text-slate-500 mt-1">
+          Browse new client matters and send your proposal.
+        </p>
       </div>
 
-      {/* Filter Row */}
-      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-        <select
-          value={selectedCity}
-          onChange={(e) => setSelectedCity(e.target.value)}
-          className="h-10 px-3.5 bg-white border border-slate-200 hover:border-slate-300 rounded-xl text-slate-800 text-xs sm:text-sm font-semibold focus:bg-white focus:border-[#1A365D] focus:ring-3 focus:ring-[#1A365D]/10 transition-all outline-none shadow-xs shrink-0"
-        >
-          <option value="All">All Cities</option>
-          {CITIES.map((c) => (
-            <option key={c} value={c}>{c}</option>
-          ))}
-        </select>
-
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-          {['All', ...CANONICAL_PRACTICE_AREAS].map((cat) => {
-            const isSelected = selectedCategory === cat;
-            return (
+      {/* Sticky toolbar */}
+      <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-[#F8FAFC]/95 backdrop-blur-md border-b border-slate-200/80">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search
+              size={16}
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search cases by title or detail"
+              aria-label="Search cases"
+              className="w-full h-10 pl-10 pr-9 bg-white border border-slate-200 hover:border-slate-300 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1A365D] focus:ring-2 focus:ring-[#1A365D]/10 outline-none transition-all"
+            />
+            {searchQuery && (
               <button
-                key={cat}
                 type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer shrink-0 ${
-                  isSelected
-                    ? 'bg-[#1A365D] text-white shadow-xs'
-                    : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
-                }`}
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
               >
-                {cat}
+                <X size={14} />
               </button>
-            );
-          })}
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowFilters((value) => !value)}
+            className="xl:hidden inline-flex items-center gap-2 h-10 px-3.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-slate-300 transition-all cursor-pointer shrink-0"
+          >
+            <SlidersHorizontal size={15} />
+            <span>Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}</span>
+          </button>
+        </div>
+
+        <div
+          className={`${showFilters ? 'grid' : 'hidden'} xl:grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 mt-2.5`}
+        >
+          <select
+            value={selectedCity}
+            onChange={(e) => setSelectedCity(e.target.value)}
+            aria-label="Filter by city"
+            className={selectClass}
+          >
+            <option value="All">All cities</option>
+            {CITIES.map((city) => (
+              <option key={city} value={city}>
+                {city}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            aria-label="Filter by practice area"
+            className={selectClass}
+          >
+            <option value="All">All practice areas</option>
+            {CANONICAL_PRACTICE_AREAS.map((category) => (
+              <option key={category} value={category}>
+                {category}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as SortOption)}
+            aria-label="Sort cases"
+            className={selectClass}
+          >
+            {SORT_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+
+          <label className="h-10 inline-flex items-center gap-2.5 px-3.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm font-semibold text-slate-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={onlyUnbidded}
+              onChange={(e) => setOnlyUnbidded(e.target.checked)}
+              className="w-4 h-4 rounded border-slate-300 text-[#1A365D] focus:ring-[#1A365D]/20 cursor-pointer"
+            />
+            Hide cases I've bid on
+          </label>
+        </div>
+
+        <div className="mt-2.5 flex items-center justify-between gap-3 text-xs">
+          <span className="font-medium text-slate-500">
+            {loading
+              ? 'Loading cases…'
+              : `${filteredCases.length} ${filteredCases.length === 1 ? 'case' : 'cases'} found`}
+          </span>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="font-semibold text-[#1A365D] hover:underline cursor-pointer"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Feed Cards */}
+      {/* Case list */}
       {loading ? (
-        <div className="py-16 text-center">
-          <LoadingSpinner label="Loading open case feed..." />
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <CardSkeleton key={index} />
+          ))}
         </div>
       ) : filteredCases.length === 0 ? (
         <EmptyState
           icon={<Compass size={36} />}
-          title="No Open Cases Match Filters"
-          description="Try broadening your category or city filters to view listings across other jurisdictions."
+          title="No cases match your search"
+          description="Try a different city or practice area, or clear the filters to see every open case."
           action={
-            <Button
-              variant="outline"
-              onClick={() => {
-                setSelectedCategory('All');
-                setSelectedCity('All');
-              }}
-            >
-              Reset Filters
+            <Button variant="outline" onClick={resetFilters}>
+              Clear filters
             </Button>
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredCases.map((item) => {
-            const hasBidded = biddedIds.has(item.id);
-            const isUrgent = item.urgency === 'urgent';
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
+            {visibleCases.map((item) => {
+              const hasBidded = biddedIds.has(item.id);
+              const isUrgent = item.urgency === 'urgent';
+              const city = item.jurisdictionCity || item.city || 'Pakistan';
+              const court = courtLabel(item);
+              const posted = timeAgo(item.createdAt);
+              const closing = closingLabel(item.targetResponseAt);
+              const description = item.description?.trim();
 
-            return (
-              <Card
-                key={item.id}
-                hoverable
-                className="flex flex-col justify-between h-full border border-slate-200 shadow-xs hover:shadow-md transition-all"
-              >
-                <div className="space-y-3">
-                  {/* Category & Urgency */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#1A365D] uppercase tracking-wider bg-blue-50/80 px-2.5 py-1 rounded-md">
-                      {item.category}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {isUrgent && (
-                        <Badge variant="error" size="sm">
-                          <Clock size={11} className="mr-1" /> Urgent 48h
-                        </Badge>
-                      )}
-                      <Badge variant="neutral" size="sm">
-                        {item.courtLevel === 'high_court' ? 'High Court' : item.courtLevel === 'supreme_court' ? 'Supreme Court' : 'District'}
-                      </Badge>
-                    </div>
-                  </div>
-
-                  {/* Title */}
-                  <h3 className="text-lg font-bold text-slate-900 leading-snug line-clamp-1 hover:text-[#1A365D]">
-                    {item.title}
-                  </h3>
-
-                  {/* Client info & Jurisdiction */}
-                  <div className="flex items-center gap-2 text-xs text-slate-500">
-                    <Avatar name={item.clientName} size="sm" />
-                    <span className="font-semibold text-slate-800">
-                      {item.clientName || 'Client'}
-                    </span>
-                    <span>•</span>
-                    <span>{item.jurisdictionCity || item.city || 'Pakistan'}</span>
-                  </div>
-
-                  {/* Description snippet */}
-                  <p className="text-xs sm:text-sm text-slate-600 line-clamp-3 leading-relaxed">
-                    {item.description}
-                  </p>
-
-                  {/* Turnaround / Budget Bar */}
-                  <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 flex items-center justify-between">
-                    <div>
-                      <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                        Budget
-                      </div>
-                      <div className="text-sm font-bold text-slate-900">
-                        {item.budgetType === 'fixed' && item.budgetAmount
-                          ? `PKR ${item.budgetAmount.toLocaleString()}`
-                          : 'Open to Quotes'}
+              return (
+                <article
+                  key={item.id}
+                  className="group flex flex-col bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md hover:border-slate-300 transition-all duration-200"
+                >
+                  <div className="flex-1 p-5 space-y-3">
+                    {/* Category + urgency */}
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#8C6D3B] truncate">
+                        {item.category}
+                      </span>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        {isUrgent && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600">
+                            <Clock size={12} />
+                            Urgent
+                          </span>
+                        )}
+                        {closing && (
+                          <span className="text-[11px] font-semibold text-amber-700 whitespace-nowrap">
+                            {closing}
+                          </span>
+                        )}
                       </div>
                     </div>
+
+                    {/* Title */}
                     <button
                       type="button"
                       onClick={() => setBriefCase(item)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#1A365D] hover:underline cursor-pointer"
+                      className="block w-full text-left cursor-pointer"
                     >
-                      <FileText size={14} />
-                      <span>Full Brief</span>
+                      <h3 className="text-base sm:text-lg font-bold text-slate-900 leading-snug line-clamp-2 group-hover:text-[#1A365D] transition-colors">
+                        {item.title}
+                      </h3>
                     </button>
-                  </div>
-                </div>
 
-                {/* Proposal Submission Button */}
-                <div className="pt-4 mt-4 border-t border-slate-100">
-                  {hasBidded ? (
-                    <div className="text-center text-xs font-semibold text-emerald-600 bg-emerald-50 py-2.5 rounded-xl flex items-center justify-center gap-1.5">
-                      <Check size={16} />
-                      <span>Proposal Submitted</span>
+                    {/* Meta */}
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin size={13} className="text-slate-400" />
+                        {city}
+                      </span>
+                      {posted && (
+                        <>
+                          <span className="text-slate-300">•</span>
+                          <span>{posted}</span>
+                        </>
+                      )}
+                      {court && (
+                        <>
+                          <span className="text-slate-300">•</span>
+                          <span>{court}</span>
+                        </>
+                      )}
                     </div>
-                  ) : (
-                    <Button
-                      variant="primary"
-                      fullWidth
-                      disabled={!isVerified}
-                      onClick={() => setProposalCase(item)}
-                      icon={<Send size={16} />}
-                    >
-                      {isVerified ? 'Submit Proposal (1 Credit)' : 'Verification Required'}
-                    </Button>
-                  )}
-                </div>
-              </Card>
-            );
-          })}
-        </div>
+
+                    {/* Description */}
+                    <p className="text-sm text-slate-600 line-clamp-2 leading-relaxed">
+                      {description || 'The client has not added more details yet.'}
+                    </p>
+
+                    {/* Budget + details */}
+                    <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-100 px-3.5 py-2.5">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Budget
+                        </div>
+                        <div className="text-sm font-bold text-slate-900 truncate">
+                          {budgetLabel(item)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setBriefCase(item)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#1A365D] hover:underline cursor-pointer shrink-0"
+                      >
+                        View details
+                        <ArrowRight size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Footer */}
+                  <div className="px-5 py-4 border-t border-slate-100 flex items-center justify-between gap-3">
+                    <span className="text-[11px] font-medium text-slate-400">
+                      {hasBidded ? 'You have sent a proposal' : '1 credit to send'}
+                    </span>
+                    {hasBidded ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                        <Check size={15} />
+                        Proposal sent
+                      </span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        disabled={!isVerified}
+                        onClick={() => setProposalCase(item)}
+                        icon={<Send size={14} />}
+                      >
+                        {isVerified ? 'Send Proposal' : 'Verification pending'}
+                      </Button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {filteredCases.length > visibleCount && (
+            <div className="flex flex-col items-center gap-2 pt-2">
+              <span className="text-xs text-slate-400">
+                Showing {visibleCount} of {filteredCases.length}
+              </span>
+              <Button
+                variant="outline"
+                onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+              >
+                Show more cases
+              </Button>
+            </div>
+          )}
+        </>
       )}
 
-      {/* Proposal Submit Modal */}
+      {/* Proposal submit modal */}
       {proposalCase && (
         <ProposalSubmitModal
           isOpen={!!proposalCase}
@@ -300,38 +530,91 @@ export const CaseFeedView: React.FC = () => {
         />
       )}
 
-      {/* Case Full Brief Modal */}
+      {/* Case details modal */}
       {briefCase && (
-        <Modal isOpen={!!briefCase} onClose={() => setBriefCase(null)} title={briefCase.title} maxWidth="640px">
+        <Modal
+          isOpen={!!briefCase}
+          onClose={() => setBriefCase(null)}
+          title="Case details"
+          maxWidth="640px"
+        >
           <div className="space-y-4">
-            <div className="flex flex-wrap gap-2">
-              <Badge variant="primary">{briefCase.category}</Badge>
-              <Badge variant="neutral">{briefCase.jurisdictionCity || briefCase.city}</Badge>
-              <Badge variant="secondary">
-                Budget: {briefCase.budgetType === 'fixed' && briefCase.budgetAmount ? `PKR ${briefCase.budgetAmount.toLocaleString()}` : 'Open to Quotes'}
-              </Badge>
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#8C6D3B]">
+                {briefCase.category}
+              </div>
+              <h3 className="text-lg font-bold text-slate-900 mt-1 leading-snug">
+                {briefCase.title}
+              </h3>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 mt-2">
+                <span className="inline-flex items-center gap-1">
+                  <MapPin size={13} className="text-slate-400" />
+                  {briefCase.jurisdictionCity || briefCase.city || 'Pakistan'}
+                </span>
+                {courtLabel(briefCase) && (
+                  <>
+                    <span className="text-slate-300">•</span>
+                    <span>{courtLabel(briefCase)}</span>
+                  </>
+                )}
+                {timeAgo(briefCase.createdAt) && (
+                  <>
+                    <span className="text-slate-300">•</span>
+                    <span>{timeAgo(briefCase.createdAt)}</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-200/80 px-4 py-3">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Client's budget
+                </div>
+                <div className="text-sm font-bold text-slate-900">
+                  {budgetLabel(briefCase)}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  To send
+                </div>
+                <div className="text-sm font-bold text-slate-900">1 credit</div>
+              </div>
             </div>
 
             <div className="space-y-1.5">
               <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Full Statement of Facts
+                About this case
               </h4>
               <div className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap bg-slate-50 border border-slate-200/80 p-4 rounded-xl">
-                {briefCase.description}
+                {briefCase.description?.trim() ||
+                  'The client has not added more details yet.'}
               </div>
             </div>
 
-            <div className="flex justify-end pt-3 border-t border-slate-100">
+            {!isVerified && (
+              <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200/90 text-amber-800 text-xs font-semibold">
+                <AlertCircle size={16} className="shrink-0" />
+                <span>You can send proposals once your account is verified.</span>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+              <Button variant="outline" onClick={() => setBriefCase(null)}>
+                Close
+              </Button>
               <Button
                 variant="primary"
                 disabled={!isVerified || biddedIds.has(briefCase.id)}
                 onClick={() => {
-                  const c = briefCase;
+                  const current = briefCase;
                   setBriefCase(null);
-                  setProposalCase(c);
+                  setProposalCase(current);
                 }}
+                icon={biddedIds.has(briefCase.id) ? <Check size={16} /> : <Send size={16} />}
               >
-                {biddedIds.has(briefCase.id) ? 'Proposal Already Submitted' : 'Submit Proposal'}
+                {biddedIds.has(briefCase.id) ? 'Proposal sent' : 'Send Proposal'}
               </Button>
             </div>
           </div>

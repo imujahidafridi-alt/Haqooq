@@ -35,7 +35,7 @@ export const ProposalSubmitModal: React.FC<Props> = ({
     if (!user) return;
 
     if (credits < 1) {
-      addToast('Insufficient bidding credits. Please top up in Pro Tools.', 'error');
+      addToast('You need at least 1 credit to send a proposal. Add credits first.', 'error');
       onClose();
       setActiveTab('pro');
       return;
@@ -43,12 +43,12 @@ export const ProposalSubmitModal: React.FC<Props> = ({
 
     const amount = parseFloat(bidAmount.replace(/,/g, ''));
     if (isNaN(amount) || amount <= 0) {
-      addToast('Please enter a valid proposed fee in PKR.', 'error');
+      addToast('Please enter a valid fee in PKR.', 'error');
       return;
     }
 
     if (!message.trim() || message.trim().length < 15) {
-      addToast('Please provide a brief proposal message (at least 15 characters).', 'error');
+      addToast('Please write a short message (at least 15 characters).', 'error');
       return;
     }
 
@@ -60,20 +60,20 @@ export const ProposalSubmitModal: React.FC<Props> = ({
       if (latestUser && typeof result.credits === 'number') {
         setUser({ ...latestUser, credits: result.credits } as any);
       }
-      addToast('Your proposal has been securely dispatched to the client! 1 Credit deducted.', 'success');
+      addToast('Proposal sent to the client. 1 credit used.', 'success');
       onSuccess();
       onClose();
     } catch (err: any) {
-      addToast(err?.message || 'Could not submit proposal.', 'error');
+      addToast(err?.message || 'Could not send your proposal.', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Submit Case Proposal" maxWidth="560px">
+    <Modal isOpen={isOpen} onClose={onClose} title="Send Your Proposal" maxWidth="560px">
       <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Case brief banner */}
+        {/* Case summary */}
         <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-4">
           <div className="text-xs font-bold text-[#1A365D] uppercase tracking-wider">
             {caseItem.category} • {caseItem.jurisdictionCity || caseItem.city || 'Pakistan'}
@@ -82,11 +82,11 @@ export const ProposalSubmitModal: React.FC<Props> = ({
             {caseItem.title}
           </div>
           <div className="text-xs text-slate-600 mt-1">
-            Client Budget:{' '}
+            Client's budget:{' '}
             <strong className="text-slate-900 font-semibold">
               {caseItem.budgetType === 'fixed' && caseItem.budgetAmount
                 ? `PKR ${caseItem.budgetAmount.toLocaleString()}`
-                : 'Open to Quotes'}
+                : 'Open to offers'}
             </strong>
           </div>
         </div>
@@ -95,13 +95,14 @@ export const ProposalSubmitModal: React.FC<Props> = ({
         <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200/90 text-amber-800 text-xs font-semibold">
           <Coins size={18} className="shrink-0 text-amber-600" />
           <span>
-            Submitting this proposal will deduct <strong className="font-bold">1 Bidding Credit</strong> from your balance (Available: {credits} credits).
+            Sending this proposal uses <strong className="font-bold">1 credit</strong>.
+            You have <strong className="font-bold">{credits}</strong> left.
           </span>
         </div>
 
-        {/* Fee Quote */}
+        {/* Fee quote */}
         <Input
-          label="Your Proposed Legal Fee (PKR)"
+          label="Your fee (PKR)"
           type="number"
           placeholder="e.g. 25000"
           value={bidAmount}
@@ -109,14 +110,14 @@ export const ProposalSubmitModal: React.FC<Props> = ({
           required
         />
 
-        {/* Cover Note / Proposal */}
+        {/* Message */}
         <div className="space-y-1.5">
           <label className="text-xs font-semibold text-slate-700 block">
-            Proposal Message & Legal Approach
+            Your message to the client
           </label>
           <textarea
             rows={4}
-            placeholder="Outline your credentials, relevant legal experience, estimated court timeline, and retainer terms..."
+            placeholder="Tell the client about your experience, how you would handle the case, and the expected timeline."
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50/50 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A365D]/20 focus:border-[#1A365D] placeholder:text-slate-400 resize-none transition-all leading-relaxed"
@@ -136,7 +137,7 @@ export const ProposalSubmitModal: React.FC<Props> = ({
             loading={loading}
             icon={<Send size={16} />}
           >
-            Submit Proposal (1 Credit)
+            Send Proposal
           </Button>
         </div>
       </form>

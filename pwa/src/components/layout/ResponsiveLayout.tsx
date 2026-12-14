@@ -22,8 +22,8 @@ export const ResponsiveLayout: React.FC<ResponsiveLayoutProps> = ({ children }) 
         </div>
 
         {/* Main Workspace Area */}
-        <main className="flex-1 min-w-0 overflow-y-auto pb-24 md:pb-10 p-4 sm:p-6 lg:p-8">
-          <div className="max-w-7xl mx-auto w-full">
+        <main className="flex-1 min-w-0 overflow-y-auto pb-24 md:pb-10 px-4 sm:px-6 lg:px-8">
+          <div className="max-w-7xl mx-auto w-full pt-4 sm:pt-6 lg:pt-8">
             {children}
           </div>
         </main>
