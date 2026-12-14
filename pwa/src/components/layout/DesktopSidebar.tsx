@@ -15,6 +15,7 @@ import {
   Scale,
 } from 'lucide-react';
 import { logoutUser } from '../../services/authService';
+import { SUPPORT_CONFIG } from '../../constants/supportConfig';
 
 export const DesktopSidebar: React.FC = () => {
   const { user, logout } = useAuthStore();
@@ -115,10 +116,10 @@ export const DesktopSidebar: React.FC = () => {
             Need urgent assistance? Connect with our support desk.
           </p>
           <a
-            href="tel:03001234567"
+            href={`tel:${SUPPORT_CONFIG.phone}`}
             className="text-xs font-semibold text-[#1A365D] hover:underline mt-0.5"
           >
-            +92 300 1234567
+            {SUPPORT_CONFIG.phone}
           </a>
         </div>
 
