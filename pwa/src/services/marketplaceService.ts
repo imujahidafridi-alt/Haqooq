@@ -8,8 +8,7 @@ import {
   doc,
   limit,
 } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
-import { db, functions } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import { LegalCase } from '../types/models';
 
 export interface ProposalResult {
@@ -19,15 +18,10 @@ export interface ProposalResult {
   credits: number;
 }
 
-const submitProposalFn = httpsCallable<
-  { caseId: string; bidAmount: number; message: string },
-  ProposalResult
->(functions, 'submitProposal');
-
 /**
- * Maps raw callable/network errors into clear, user-facing proposal errors.
- * The Cloud Function is the only writer that may deduct credits, so the client
- * must never mutate the balance itself.
+ * Maps backend, network and authorization errors into clear, user-facing
+ * proposal errors. The server is the only writer that may deduct credits, so
+ * the client must never mutate the balance itself.
  */
 export const formatProposalError = (error: any): Error => {
   const code = (error?.code || '').toString().toLowerCase();
@@ -38,21 +32,24 @@ export const formatProposalError = (error: any): Error => {
   }
   if (message.toLowerCase().includes('credit') || code.includes('failed-precondition')) {
     return new Error(
-      message || 'Insufficient bidding credits. You need at least 1 credit to submit a proposal.'
+      message || 'You need at least 1 credit to send a proposal. Add credits to continue.'
     );
   }
   if (message.includes('longer open') || message.includes('Case not found')) {
-    return new Error('This case is no longer open for bidding.');
+    return new Error('This case is no longer open.');
   }
   if (code.includes('permission-denied') || code.includes('unauthenticated')) {
     return new Error(
-      message || 'Your advocate profile must be verified by the Bar Council to submit proposals.'
+      message || 'Your account must be verified before you can send proposals.'
     );
   }
   if (code.includes('unavailable') || code.includes('network') || message.includes('offline')) {
     return new Error('Network connection issue. Please check your internet connection.');
   }
-  return new Error(message || 'Could not submit proposal. Please try again.');
+  if (code.includes('internal') || message.trim().toLowerCase() === 'internal') {
+    return new Error('The proposal service is unavailable right now. Please try again in a few minutes.');
+  }
+  return new Error(message || 'Could not send your proposal. Please try again.');
 };
 
 export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> => {
@@ -97,20 +94,57 @@ export const getLawyerBiddedCaseIds = async (lawyerId: string): Promise<string[]
 };
 
 /**
- * Submits a bid via the server-authoritative `submitProposal` Cloud Function.
- * The function verifies the advocate, checks credits, atomically decrements one
- * credit, creates the proposal and records the immutable ledger entry. The
- * client only receives the resulting balance — it never writes credits itself.
+ * Sends a proposal through the Vercel API route (`/api/submit-proposal`).
+ * The API verifies the signed-in advocate, checks credits, atomically
+ * decrements one credit, creates the proposal and records the ledger entry.
+ * The client only receives the resulting balance — it never writes credits.
  */
 export const submitProposal = async (
   caseId: string,
   bidAmount: number,
   message: string
 ): Promise<ProposalResult> => {
-  try {
-    const { data } = await submitProposalFn({ caseId, bidAmount, message });
-    return data;
-  } catch (err: any) {
-    throw formatProposalError(err);
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Your session has expired. Please sign in again.');
   }
+
+  let token: string;
+  try {
+    token = await currentUser.getIdToken();
+  } catch (error) {
+    throw new Error('Your session has expired. Please sign in again.');
+  }
+
+  let response: Response;
+  try {
+    response = await fetch('/api/submit-proposal', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ caseId, bidAmount, message: message.trim() }),
+    });
+  } catch (error) {
+    throw new Error('Network connection issue. Please check your internet connection.');
+  }
+
+  let payload: any = null;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const requestError: any = new Error(
+      payload?.message || 'Could not send your proposal. Please try again.'
+    );
+    requestError.code = payload?.code || `http-${response.status}`;
+    throw formatProposalError(requestError);
+  }
+
+  return payload as ProposalResult;
 };
+

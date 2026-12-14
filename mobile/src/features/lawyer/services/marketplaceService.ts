@@ -1,7 +1,9 @@
 import { collection, query, where, getDocs, addDoc, orderBy, getDoc, doc, limit } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { db, functions } from '../../../services/firebaseConfig';
+import { auth, db, functions } from '../../../services/firebaseConfig';
 import { LegalCase } from '../../../types/models';
+
+const PROPOSAL_API_URL = (process.env.EXPO_PUBLIC_PROPOSAL_API_URL || '').replace(/\/+$/, '');
 
 export interface ProposalResult {
   success: boolean;
@@ -93,6 +95,11 @@ export const formatProposalError = (error: any): ProposalError => {
     return new ProposalError('UNAUTHORIZED', 'Authorization failed. Please ensure you are signed in with an active verified advocate account.');
   }
 
+  // 7. Missing or failing backend function
+  if (code.includes('internal') || msg.trim().toLowerCase() === 'internal') {
+    return new ProposalError('UNKNOWN', 'The proposal service is unavailable right now. Please try again in a few minutes.');
+  }
+
   return new ProposalError('UNKNOWN', msg || 'Unable to submit your proposal. Please check your credentials or credits.');
 };
 
@@ -143,10 +150,15 @@ export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> 
 };
 
 /**
- * Submits a bid/proposal on a specific case via server-authoritative Cloud Function.
- * The server verifies verification status, checks credit balance, verifies single proposal uniqueness,
- * atomically decrements a credit, creates the proposal, and logs the ledger entry.
- * The client must never mutate the credit balance itself.
+ * Submits a proposal through the server-authoritative endpoint.
+ *
+ * When `EXPO_PUBLIC_PROPOSAL_API_URL` is set (for example the PWA's Vercel
+ * URL), the app calls the Vercel API route. Otherwise it falls back to the
+ * equivalent `submitProposal` Cloud Function.
+ *
+ * The server verifies verification status, checks the credit balance, verifies
+ * single-proposal uniqueness, atomically decrements a credit, creates the
+ * proposal, and logs the ledger entry. The client never mutates credits.
  */
 export const submitProposal = async (
   caseId: string,
@@ -154,6 +166,51 @@ export const submitProposal = async (
   bidAmount: number,
   message: string
 ): Promise<ProposalResult> => {
+  if (PROPOSAL_API_URL) {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new ProposalError('UNAUTHORIZED', 'Please sign in again to send a proposal.');
+    }
+
+    let token: string;
+    try {
+      token = await currentUser.getIdToken();
+    } catch (error) {
+      throw new ProposalError('UNAUTHORIZED', 'Your session has expired. Please sign in again.');
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${PROPOSAL_API_URL}/api/submit-proposal`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ caseId, bidAmount, message: message.trim() }),
+      });
+    } catch (error) {
+      throw new ProposalError('NETWORK_ERROR', 'Network connection issue. Please check your internet connection.');
+    }
+
+    let payload: any = null;
+    try {
+      payload = await response.json();
+    } catch (error) {
+      payload = null;
+    }
+
+    if (!response.ok) {
+      const requestError: any = new Error(
+        payload?.message || 'Could not send your proposal. Please try again.'
+      );
+      requestError.code = payload?.code || `http-${response.status}`;
+      throw formatProposalError(requestError);
+    }
+
+    return payload as ProposalResult;
+  }
+
   try {
     const { data } = await submitProposalFn({ caseId, bidAmount, message: message.trim() });
     return data;
