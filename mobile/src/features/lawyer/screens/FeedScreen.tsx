@@ -159,7 +159,7 @@ export const FeedScreen = () => {
       );
       return;
     }
-    const currentCredits = typeof user.credits === 'number' ? user.credits : 10;
+    const currentCredits = typeof user.credits === 'number' ? user.credits : 0;
     if (currentCredits < 1) {
       Alert.alert(
         'Insufficient Credits',

@@ -41,7 +41,7 @@ export const CaseFeedView: React.FC = () => {
   const [proposalCase, setProposalCase] = useState<LegalCase | null>(null);
   const [briefCase, setBriefCase] = useState<LegalCase | null>(null);
 
-  const credits = (user as any)?.credits ?? 10;
+  const credits = (user as any)?.credits ?? 0;
   const isVerified = user?.status === 'verified';
 
   const loadFeed = async () => {

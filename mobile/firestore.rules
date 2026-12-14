@@ -127,22 +127,10 @@ service cloud.firestore {
     }
 
     match /proposals/{proposalId} {
-      // Dual-mode proposal creation: Server-authoritative Cloud Function or secure client transaction fallback
-      // Invariant: ONLY Bar Council verified advocates can submit proposals on open cases
-      allow create: if (
-        isVerifiedLawyer() &&
-        request.resource.data.lawyerId == request.auth.uid &&
-        request.resource.data.id == proposalId &&
-        proposalId == (request.resource.data.caseId + '_' + request.auth.uid) &&
-        request.resource.data.status == 'pending' &&
-        request.resource.data.bidAmount is number &&
-        request.resource.data.bidAmount > 0 &&
-        request.resource.data.message is string &&
-        request.resource.data.message.size() >= 10 &&
-        request.resource.data.message.size() <= 3000 &&
-        (!('credits' in getUserData()) || getUserData().credits >= 1) &&
-        get(/databases/$(database)/documents/cases/$(request.resource.data.caseId)).data.status == 'open'
-      );
+      // Server-authoritative: proposals may only be created by the submitProposal
+      // Cloud Function (Admin SDK bypasses these rules). This guarantees that
+      // every proposal is atomically paired with a credit deduction.
+      allow create: if false;
       // Allow GET:
       // 1. Verified advocate checking/reading their own proposal slot (even before doc creation when resource == null)
       // 2. Existing proposal read by the advocate who owns it
@@ -206,14 +194,9 @@ service cloud.firestore {
 
     match /transactions/{txId} {
       allow read: if resource != null && (isOwner(resource.data.userId) || isAdmin());
-      // Allows verified advocate to record immutable bid submission ledger transaction
-      allow create: if isVerifiedLawyer() &&
-                       request.resource.data.userId == request.auth.uid &&
-                       request.resource.data.type == 'bid_submission' &&
-                       request.resource.data.amount == 0 &&
-                       request.resource.data.creditsDeducted == 1 &&
-                       txId == ('bid_' + request.resource.data.operationId);
-      allow update, delete: if false; 
+      // Ledger is server-owned (Admin SDK only). Clients must never write
+      // balance-affecting audit records directly.
+      allow create, update, delete: if false;
     }
 
     match /registration_intents/{intentId} {

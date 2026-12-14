@@ -252,10 +252,16 @@ exports.submitProposal = functions.https.onCall(async (data, context) => {
             throw new functions.https.HttpsError('not-found', 'Lawyer profile not found.');
         }
         const lawyerData = lawyerSnap.data();
-        if (lawyerData.role !== 'lawyer' || lawyerData.status !== 'verified') {
-            throw new functions.https.HttpsError('permission-denied', 'Only verified lawyers can submit proposals.');
+        if (lawyerData.role !== 'lawyer') {
+            throw new functions.https.HttpsError('permission-denied', 'Only registered advocates can submit proposals.');
         }
-        const currentCredits = lawyerData.credits || 0;
+        if (lawyerData.status === 'suspended') {
+            throw new functions.https.HttpsError('permission-denied', 'Your advocate account has been suspended.');
+        }
+        if (lawyerData.status !== 'verified') {
+            throw new functions.https.HttpsError('permission-denied', 'Your advocate profile is awaiting Bar Council verification.');
+        }
+        const currentCredits = typeof lawyerData.credits === 'number' ? lawyerData.credits : 0;
         if (currentCredits < 1) {
             throw new functions.https.HttpsError('failed-precondition', 'Insufficient credits. You need at least 1 credit to submit a proposal.');
         }
@@ -301,7 +307,7 @@ exports.submitProposal = functions.https.onCall(async (data, context) => {
             status: 'completed',
             timestamp: new Date().toISOString()
         });
-        return { success: true, proposalId };
+        return { success: true, proposalId, credits: currentCredits - 1 };
     });
 });
 /**

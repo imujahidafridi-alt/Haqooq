@@ -28,7 +28,7 @@ export const ProposalSubmitModal: React.FC<Props> = ({
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const credits = (user as any)?.credits ?? 10;
+  const credits = (user as any)?.credits ?? 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,8 +54,12 @@ export const ProposalSubmitModal: React.FC<Props> = ({
 
     setLoading(true);
     try {
-      await submitProposal(caseItem.id, user.id, amount, message);
-      setUser({ ...user, credits: Math.max(0, credits - 1) } as any);
+      const result = await submitProposal(caseItem.id, amount, message);
+      // Trust the server-returned balance; the real-time user snapshot will confirm it.
+      const latestUser = useAuthStore.getState().user;
+      if (latestUser && typeof result.credits === 'number') {
+        setUser({ ...latestUser, credits: result.credits } as any);
+      }
       addToast('Your proposal has been securely dispatched to the client! 1 Credit deducted.', 'success');
       onSuccess();
       onClose();

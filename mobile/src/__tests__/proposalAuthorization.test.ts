@@ -1,6 +1,6 @@
-import { formatProposalError, submitProposal, ProposalError } from '../features/lawyer/services/marketplaceService';
+import { formatProposalError, submitProposal } from '../features/lawyer/services/marketplaceService';
 import { recoverOrphanProfile } from '../features/auth/services/authService';
-import { runTransaction, doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
+import { getDoc, setDoc, deleteDoc } from 'firebase/firestore';
 
 // Mock Firebase Config & React Native Async Storage
 jest.mock('../services/firebaseConfig', () => ({
@@ -56,11 +56,21 @@ jest.mock('firebase/firestore', () => ({
   limit: jest.fn(),
 }));
 
+// Server-authoritative proposal submission: the client invokes the
+// `submitProposal` callable and must never write credits/ledger itself.
+jest.mock('firebase/functions', () => {
+  const callable = jest.fn();
+  (globalThis as any).__submitProposalCallable = callable;
+  return {
+    httpsCallable: jest.fn(() => callable),
+  };
+});
+
 describe('Zero-Trust Proposal Authorization & Auth Invariants', () => {
-  const mockRunTransaction = runTransaction as jest.MockedFunction<typeof runTransaction>;
   const mockGetDoc = getDoc as jest.MockedFunction<typeof getDoc>;
   const mockSetDoc = setDoc as jest.MockedFunction<typeof setDoc>;
   const mockDeleteDoc = deleteDoc as jest.MockedFunction<typeof deleteDoc>;
+  const submitCallable = (globalThis as any).__submitProposalCallable as jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -129,100 +139,33 @@ describe('Zero-Trust Proposal Authorization & Auth Invariants', () => {
     });
   });
 
-  describe('submitProposal - Zero-Trust Authorization Invariants', () => {
-    const setupTransactionMock = (opts: {
-      lawyerDoc: { exists: boolean; data?: any };
-      caseDoc: { exists: boolean; data?: any };
-      proposalDoc: { exists: boolean; data?: any };
-    }) => {
-      const mockTx = {
-        get: jest.fn().mockImplementation((ref: any) => {
-          if (ref.collection === 'users') {
-            return Promise.resolve({
-              exists: () => opts.lawyerDoc.exists,
-              data: () => opts.lawyerDoc.data,
-            });
-          }
-          if (ref.collection === 'cases') {
-            return Promise.resolve({
-              exists: () => opts.caseDoc.exists,
-              data: () => opts.caseDoc.data,
-            });
-          }
-          if (ref.collection === 'proposals') {
-            return Promise.resolve({
-              exists: () => opts.proposalDoc.exists,
-              data: () => opts.proposalDoc.data,
-            });
-          }
-          return Promise.resolve({ exists: () => false, data: () => null });
-        }),
-        set: jest.fn(),
-        update: jest.fn(),
-        delete: jest.fn(),
-      };
-
-      mockRunTransaction.mockImplementation(async (_db, updateFunction) => {
-        return await updateFunction(mockTx as any);
+  describe('submitProposal - delegates to server-authoritative Cloud Function', () => {
+    it('Invariant 1: Verified advocate -> invokes callable and returns server balance (no client writes)', async () => {
+      submitCallable.mockResolvedValue({
+        data: { success: true, proposalId: 'case_101_lawyer_202', credits: 9 },
       });
 
-      return mockTx;
-    };
+      const result = await submitProposal(
+        'case_101',
+        'lawyer_202',
+        35000,
+        'I have 10 years experience in High Court property disputes.'
+      );
 
-    it('Invariant 1: Verified advocate (role == lawyer && status == verified) -> ALLOWED and proposal + ledger created', async () => {
-      const mockTx = setupTransactionMock({
-        lawyerDoc: {
-          exists: true,
-          data: { role: 'lawyer', status: 'verified', credits: 10, displayName: 'Advocate Malik' },
-        },
-        caseDoc: {
-          exists: true,
-          data: { status: 'open', title: 'Property Dispute' },
-        },
-        proposalDoc: {
-          exists: false,
-        },
+      expect(submitCallable).toHaveBeenCalledWith({
+        caseId: 'case_101',
+        bidAmount: 35000,
+        message: 'I have 10 years experience in High Court property disputes.',
       });
-
-      const result = await submitProposal('case_101', 'lawyer_202', 35000, 'I have 10 years experience in High Court property disputes.');
-
-      expect(result).toBe('case_101_lawyer_202');
-      expect(mockTx.set).toHaveBeenCalledWith(
-        expect.objectContaining({ path: 'proposals/case_101_lawyer_202' }),
-        expect.objectContaining({
-          id: 'case_101_lawyer_202',
-          caseId: 'case_101',
-          lawyerId: 'lawyer_202',
-          bidAmount: 35000,
-          status: 'pending',
-        })
-      );
-      expect(mockTx.set).toHaveBeenCalledWith(
-        expect.objectContaining({ path: 'transactions/bid_case_101_lawyer_202' }),
-        expect.objectContaining({
-          userId: 'lawyer_202',
-          type: 'bid_submission',
-          creditsDeducted: 1,
-          status: 'completed',
-        })
-      );
+      expect(result).toEqual({ success: true, proposalId: 'case_101_lawyer_202', credits: 9 });
       // Client MUST NOT mutate server-owned fields on users/{userId}
-      expect(mockTx.update).not.toHaveBeenCalled();
+      expect(mockSetDoc).not.toHaveBeenCalled();
     });
 
-    it('Invariant 2: Unverified / pending lawyer -> STRICTLY REJECTED with Bar Council verification error', async () => {
-      setupTransactionMock({
-        lawyerDoc: {
-          exists: true,
-          data: { role: 'lawyer', status: 'pending', credits: 10, displayName: 'Advocate Pending' },
-        },
-        caseDoc: {
-          exists: true,
-          data: { status: 'open', title: 'Corporate Contract' },
-        },
-        proposalDoc: {
-          exists: false,
-        },
+    it('Invariant 2: Unverified / pending lawyer -> surfaces Bar Council verification error', async () => {
+      submitCallable.mockRejectedValue({
+        code: 'permission-denied',
+        message: 'Your advocate profile is awaiting Bar Council verification.',
       });
 
       await expect(
@@ -230,39 +173,20 @@ describe('Zero-Trust Proposal Authorization & Auth Invariants', () => {
       ).rejects.toThrow('Your advocate profile is awaiting Bar Council verification.');
     });
 
-    it('Invariant 3: Suspended lawyer -> REJECTED with account suspended error', async () => {
-      setupTransactionMock({
-        lawyerDoc: {
-          exists: true,
-          data: { role: 'lawyer', status: 'suspended', credits: 10 },
-        },
-        caseDoc: {
-          exists: true,
-          data: { status: 'open' },
-        },
-        proposalDoc: {
-          exists: false,
-        },
+    it('Invariant 3: Suspended lawyer -> surfaces account suspended error', async () => {
+      submitCallable.mockRejectedValue({
+        code: 'permission-denied',
+        message: 'Your advocate account has been suspended.',
       });
 
       await expect(
         submitProposal('case_101', 'lawyer_suspended', 25000, 'My bid')
-      ).rejects.toThrow('Your advocate account has been suspended. Please contact support.');
+      ).rejects.toMatchObject({ code: 'SUSPENDED' });
     });
 
-    it('Invariant 4: Rejected lawyer credentials -> REJECTED with credentials error', async () => {
-      setupTransactionMock({
-        lawyerDoc: {
-          exists: true,
-          data: { role: 'lawyer', status: 'rejected', credits: 10 },
-        },
-        caseDoc: {
-          exists: true,
-          data: { status: 'open' },
-        },
-        proposalDoc: {
-          exists: false,
-        },
+    it('Invariant 4: Rejected lawyer credentials -> surfaces credentials error', async () => {
+      submitCallable.mockRejectedValue({
+        message: 'Your Bar credentials were not approved. Please re-upload your license.',
       });
 
       await expect(
@@ -270,19 +194,10 @@ describe('Zero-Trust Proposal Authorization & Auth Invariants', () => {
       ).rejects.toThrow('Your Bar credentials were not approved. Please re-upload your license.');
     });
 
-    it('Invariant 5: Client role -> REJECTED with role error', async () => {
-      setupTransactionMock({
-        lawyerDoc: {
-          exists: true,
-          data: { role: 'client', status: 'verified', credits: 10 },
-        },
-        caseDoc: {
-          exists: true,
-          data: { status: 'open' },
-        },
-        proposalDoc: {
-          exists: false,
-        },
+    it('Invariant 5: Client role -> surfaces role error', async () => {
+      submitCallable.mockRejectedValue({
+        code: 'permission-denied',
+        message: 'Only registered advocates can submit proposals.',
       });
 
       await expect(
@@ -290,38 +205,21 @@ describe('Zero-Trust Proposal Authorization & Auth Invariants', () => {
       ).rejects.toThrow('Only registered advocates can submit proposals.');
     });
 
-    it('Invariant 6: Non-existent profile -> REJECTED with profile not found error', async () => {
-      setupTransactionMock({
-        lawyerDoc: {
-          exists: false,
-        },
-        caseDoc: {
-          exists: true,
-          data: { status: 'open' },
-        },
-        proposalDoc: {
-          exists: false,
-        },
+    it('Invariant 6: Non-existent profile -> surfaces profile not found error', async () => {
+      submitCallable.mockRejectedValue({
+        code: 'not-found',
+        message: 'Lawyer profile not found.',
       });
 
       await expect(
         submitProposal('case_101', 'unknown_user', 25000, 'My bid')
-      ).rejects.toThrow('Lawyer profile not found. Please log in again.');
+      ).rejects.toThrow('Lawyer profile not found.');
     });
 
-    it('Invariant 7: Closed case -> REJECTED with case closed error', async () => {
-      setupTransactionMock({
-        lawyerDoc: {
-          exists: true,
-          data: { role: 'lawyer', status: 'verified', credits: 10 },
-        },
-        caseDoc: {
-          exists: true,
-          data: { status: 'closed' },
-        },
-        proposalDoc: {
-          exists: false,
-        },
+    it('Invariant 7: Closed case -> surfaces case closed error', async () => {
+      submitCallable.mockRejectedValue({
+        code: 'failed-precondition',
+        message: 'This case is no longer open for bidding.',
       });
 
       await expect(
@@ -329,45 +227,26 @@ describe('Zero-Trust Proposal Authorization & Auth Invariants', () => {
       ).rejects.toThrow('This case is no longer open for bidding.');
     });
 
-    it('Invariant 8: Duplicate proposal -> REJECTED with already submitted error', async () => {
-      setupTransactionMock({
-        lawyerDoc: {
-          exists: true,
-          data: { role: 'lawyer', status: 'verified', credits: 10 },
-        },
-        caseDoc: {
-          exists: true,
-          data: { status: 'open' },
-        },
-        proposalDoc: {
-          exists: true,
-          data: { id: 'case_101_lawyer_verified', status: 'pending' },
-        },
+    it('Invariant 8: Duplicate proposal -> surfaces already submitted error', async () => {
+      submitCallable.mockRejectedValue({
+        code: 'functions/already-exists',
+        message: 'You have already submitted a proposal for this case.',
       });
 
       await expect(
         submitProposal('case_101', 'lawyer_verified', 25000, 'My duplicate bid')
-      ).rejects.toThrow('You have already submitted a proposal for this case.');
+      ).rejects.toMatchObject({ code: 'DUPLICATE_PROPOSAL' });
     });
 
-    it('Invariant 9: Insufficient credits (< 1) -> REJECTED with credits error', async () => {
-      setupTransactionMock({
-        lawyerDoc: {
-          exists: true,
-          data: { role: 'lawyer', status: 'verified', credits: 0 },
-        },
-        caseDoc: {
-          exists: true,
-          data: { status: 'open' },
-        },
-        proposalDoc: {
-          exists: false,
-        },
+    it('Invariant 9: Insufficient credits (< 1) -> surfaces credits error', async () => {
+      submitCallable.mockRejectedValue({
+        code: 'failed-precondition',
+        message: 'Insufficient credits. You need at least 1 credit to submit a proposal.',
       });
 
       await expect(
         submitProposal('case_101', 'lawyer_no_credits', 25000, 'My bid')
-      ).rejects.toThrow('Insufficient bidding credits. You need at least 1 credit to submit a proposal.');
+      ).rejects.toThrow('Insufficient bidding credits');
     });
   });
 

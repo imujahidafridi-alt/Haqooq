@@ -1,16 +1,59 @@
-import { 
-  collection, 
-  query, 
-  where, 
-  getDocs, 
-  orderBy, 
-  getDoc, 
-  doc, 
-  limit, 
-  runTransaction 
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  orderBy,
+  getDoc,
+  doc,
+  limit,
 } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../lib/firebase';
 import { LegalCase } from '../types/models';
+
+export interface ProposalResult {
+  success: boolean;
+  proposalId: string;
+  /** Server-authoritative credit balance after the deduction. */
+  credits: number;
+}
+
+const submitProposalFn = httpsCallable<
+  { caseId: string; bidAmount: number; message: string },
+  ProposalResult
+>(functions, 'submitProposal');
+
+/**
+ * Maps raw callable/network errors into clear, user-facing proposal errors.
+ * The Cloud Function is the only writer that may deduct credits, so the client
+ * must never mutate the balance itself.
+ */
+export const formatProposalError = (error: any): Error => {
+  const code = (error?.code || '').toString().toLowerCase();
+  const message = (error?.message || '').toString();
+
+  if (message.includes('already submitted') || code.includes('already-exists')) {
+    return new Error('You have already submitted a proposal for this case.');
+  }
+  if (message.toLowerCase().includes('credit') || code.includes('failed-precondition')) {
+    return new Error(
+      message || 'Insufficient bidding credits. You need at least 1 credit to submit a proposal.'
+    );
+  }
+  if (message.includes('longer open') || message.includes('Case not found')) {
+    return new Error('This case is no longer open for bidding.');
+  }
+  if (code.includes('permission-denied') || code.includes('unauthenticated')) {
+    return new Error(
+      message || 'Your advocate profile must be verified by the Bar Council to submit proposals.'
+    );
+  }
+  if (code.includes('unavailable') || code.includes('network') || message.includes('offline')) {
+    return new Error('Network connection issue. Please check your internet connection.');
+  }
+  return new Error(message || 'Could not submit proposal. Please try again.');
+};
 
 export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> => {
   const q = query(
@@ -25,7 +68,7 @@ export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> 
 
   for (const document of querySnapshot.docs) {
     const data = document.data() as LegalCase;
-    
+
     // Backfill anonymous/missing names
     if (!data.clientName || data.clientName === 'Unknown Client') {
       try {
@@ -53,78 +96,21 @@ export const getLawyerBiddedCaseIds = async (lawyerId: string): Promise<string[]
   }
 };
 
+/**
+ * Submits a bid via the server-authoritative `submitProposal` Cloud Function.
+ * The function verifies the advocate, checks credits, atomically decrements one
+ * credit, creates the proposal and records the immutable ledger entry. The
+ * client only receives the resulting balance — it never writes credits itself.
+ */
 export const submitProposal = async (
   caseId: string,
-  lawyerId: string,
   bidAmount: number,
   message: string
-): Promise<string> => {
-  const proposalId = `${caseId}_${lawyerId}`;
-
-  await runTransaction(db, async (transaction) => {
-    // 1. Verify lawyer profile
-    const lawyerRef = doc(db, 'users', lawyerId);
-    const lawyerSnap = await transaction.get(lawyerRef);
-    if (!lawyerSnap.exists()) {
-      throw new Error('Lawyer profile not found. Please log in again.');
-    }
-
-    const lawyerData = lawyerSnap.data();
-    if (lawyerData.role !== 'lawyer') {
-      throw new Error('Only registered advocates can submit proposals.');
-    }
-    if (lawyerData.status === 'suspended') {
-      throw new Error('Your advocate account has been suspended.');
-    }
-    if (lawyerData.status !== 'verified') {
-      throw new Error('Your advocate profile is awaiting Bar Council verification.');
-    }
-
-    const currentCredits = typeof lawyerData.credits === 'number' ? lawyerData.credits : 10;
-    if (currentCredits < 1) {
-      throw new Error('Insufficient bidding credits. You need at least 1 credit to submit a proposal.');
-    }
-
-    // 2. Verify case status
-    const caseRef = doc(db, 'cases', caseId);
-    const caseSnap = await transaction.get(caseRef);
-    if (!caseSnap.exists()) {
-      throw new Error('Case not found. It may have been closed or removed.');
-    }
-    if (caseSnap.data().status !== 'open') {
-      throw new Error('This case is no longer open for bidding.');
-    }
-
-    // 3. Verify duplicate proposal
-    const proposalRef = doc(db, 'proposals', proposalId);
-    const proposalSnap = await transaction.get(proposalRef);
-    if (proposalSnap.exists()) {
-      throw new Error('You have already submitted a proposal for this case.');
-    }
-
-    // 4. Create proposal
-    transaction.set(proposalRef, {
-      id: proposalId,
-      caseId,
-      lawyerId,
-      bidAmount,
-      message: message.trim(),
-      status: 'pending',
-      createdAt: Date.now()
-    });
-
-    // 5. Record immutable transaction ledger entry
-    const ledgerRef = doc(db, 'transactions', `bid_${proposalId}`);
-    transaction.set(ledgerRef, {
-      userId: lawyerId,
-      amount: 0,
-      type: 'bid_submission',
-      creditsDeducted: 1,
-      operationId: proposalId,
-      status: 'completed',
-      timestamp: new Date().toISOString()
-    });
-  });
-
-  return proposalId;
+): Promise<ProposalResult> => {
+  try {
+    const { data } = await submitProposalFn({ caseId, bidAmount, message });
+    return data;
+  } catch (err: any) {
+    throw formatProposalError(err);
+  }
 };

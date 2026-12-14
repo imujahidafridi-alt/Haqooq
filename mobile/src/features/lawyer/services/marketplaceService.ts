@@ -1,7 +1,14 @@
-import { collection, query, where, getDocs, addDoc, orderBy, getDoc, doc, limit, runTransaction } from 'firebase/firestore';
-import { db } from '../../../services/firebaseConfig';
+import { collection, query, where, getDocs, addDoc, orderBy, getDoc, doc, limit } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../../../services/firebaseConfig';
 import { LegalCase } from '../../../types/models';
-import { isVerifiedLawyer } from '../../../utils/userUtils';
+
+export interface ProposalResult {
+  success: boolean;
+  proposalId: string;
+  /** Server-authoritative credit balance after the deduction. */
+  credits: number;
+}
 
 export type ProposalErrorCode =
   | 'NOT_LAWYER'
@@ -89,100 +96,10 @@ export const formatProposalError = (error: any): ProposalError => {
   return new ProposalError('UNKNOWN', msg || 'Unable to submit your proposal. Please check your credentials or credits.');
 };
 
-/**
- * Secure client-side transaction fallback when Cloud Functions are un-deployed (e.g. Firebase Spark Plan).
- * Enforces:
- * 1. Verified lawyer status (canonical: role == 'lawyer' && status == 'verified')
- * 2. Minimum 1 credit balance
- * 3. Case existence and 'open' status
- * 4. Single proposal per lawyer per case ({caseId}_{lawyerId})
- * 5. Immutable transaction ledger entry
- * Note: Server-owned fields on users/{userId} are protected and never mutated client-side.
- */
-const submitProposalTransactionFallback = async (
-  caseId: string,
-  lawyerId: string,
-  bidAmount: number,
-  message: string
-): Promise<string> => {
-  const proposalId = `${caseId}_${lawyerId}`;
-
-  try {
-    await runTransaction(db, async (transaction) => {
-      // 1. Verify lawyer profile and canonical verification status
-      const lawyerRef = doc(db, 'users', lawyerId);
-      const lawyerSnap = await transaction.get(lawyerRef);
-      if (!lawyerSnap.exists()) {
-        throw new ProposalError('NOT_LAWYER', 'Lawyer profile not found. Please log in again.');
-      }
-
-      const lawyerData = lawyerSnap.data();
-      if (lawyerData.role !== 'lawyer') {
-        throw new ProposalError('NOT_LAWYER', 'Only registered advocates can submit proposals.');
-      }
-      if (lawyerData.status === 'suspended') {
-        throw new ProposalError('SUSPENDED', 'Your advocate account has been suspended. Please contact support.');
-      }
-      if (lawyerData.status === 'rejected') {
-        throw new ProposalError('VERIFICATION_PENDING', 'Your Bar credentials were not approved. Please re-upload your license.');
-      }
-      if (!isVerifiedLawyer(lawyerData as any)) {
-        throw new ProposalError('VERIFICATION_PENDING', 'Your advocate profile is awaiting Bar Council verification.');
-      }
-
-      const currentCredits = typeof lawyerData.credits === 'number' ? lawyerData.credits : 10;
-      if (currentCredits < 1) {
-        throw new ProposalError('INSUFFICIENT_CREDITS', 'Insufficient bidding credits. You need at least 1 credit to submit a proposal.');
-      }
-
-      // 2. Verify case status
-      const caseRef = doc(db, 'cases', caseId);
-      const caseSnap = await transaction.get(caseRef);
-      if (!caseSnap.exists()) {
-        throw new ProposalError('CASE_NOT_OPEN', 'Case not found. It may have been closed or removed.');
-      }
-      const caseData = caseSnap.data();
-      if (caseData.status !== 'open') {
-        throw new ProposalError('CASE_NOT_OPEN', 'This case is no longer open for bidding.');
-      }
-
-      // 3. Verify single proposal uniqueness
-      const proposalRef = doc(db, 'proposals', proposalId);
-      const proposalSnap = await transaction.get(proposalRef);
-      if (proposalSnap.exists()) {
-        throw new ProposalError('DUPLICATE_PROPOSAL', 'You have already submitted a proposal for this case.');
-      }
-
-      // 4. Create proposal
-      transaction.set(proposalRef, {
-        id: proposalId,
-        caseId,
-        lawyerId,
-        bidAmount,
-        message: message.trim(),
-        status: 'pending',
-        createdAt: Date.now()
-      });
-
-      // 5. Record immutable transaction ledger entry
-      const ledgerRef = doc(db, 'transactions', `bid_${proposalId}`);
-      transaction.set(ledgerRef, {
-        userId: lawyerId,
-        amount: 0,
-        type: 'bid_submission',
-        creditsDeducted: 1,
-        operationId: proposalId,
-        status: 'completed',
-        timestamp: new Date().toISOString()
-      });
-    });
-
-    return proposalId;
-  } catch (err: any) {
-    console.error("Proposal transaction fallback error:", err);
-    throw formatProposalError(err);
-  }
-};
+const submitProposalFn = httpsCallable<
+  { caseId: string; bidAmount: number; message: string },
+  ProposalResult
+>(functions, 'submitProposal');
 
 /**
  * Fetches cases currently open in the marketplace (paginated / limited).
@@ -195,15 +112,15 @@ export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> 
       orderBy('createdAt', 'desc'),
       limit(pageSize)
     );
-    
+
     const querySnapshot = await getDocs(q);
     const cases: LegalCase[] = [];
-    
+
     for (const document of querySnapshot.docs) {
       const data = document.data() as LegalCase;
-      
+
       // Dynamic Backfill logic for old cases missing a name
-      if (!data.clientName || data.clientName === 'Unknown Client' || data.clientName === 'Anonymous Client') {
+      if (!data.clientName || data.clientName === 'Unknown Client') {
         try {
           const userDoc = await getDoc(doc(db, 'users', data.clientId));
           if (userDoc.exists()) {
@@ -214,10 +131,10 @@ export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> 
           console.warn("Could not fetch old user profile for case.");
         }
       }
-      
+
       cases.push({ ...data, id: document.id });
     }
-    
+
     return cases;
   } catch (error) {
     console.warn("Error fetching open cases:", error);
@@ -228,17 +145,21 @@ export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> 
 /**
  * Submits a bid/proposal on a specific case via server-authoritative Cloud Function.
  * The server verifies verification status, checks credit balance, verifies single proposal uniqueness,
- * atomically decrements credit, creates the proposal, and logs the ledger entry.
+ * atomically decrements a credit, creates the proposal, and logs the ledger entry.
+ * The client must never mutate the credit balance itself.
  */
 export const submitProposal = async (
   caseId: string,
-  lawyerId: string,
+  _lawyerId: string,
   bidAmount: number,
   message: string
-): Promise<string> => {
-  // Always execute secure atomic client transaction fallback
-  // Guarantees zero-downtime and 100% reliability on Firebase Spark plan
-  return await submitProposalTransactionFallback(caseId, lawyerId, bidAmount, message);
+): Promise<ProposalResult> => {
+  try {
+    const { data } = await submitProposalFn({ caseId, bidAmount, message: message.trim() });
+    return data;
+  } catch (err: any) {
+    throw formatProposalError(err);
+  }
 };
 
 /**
