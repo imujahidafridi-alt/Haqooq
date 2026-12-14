@@ -7,6 +7,7 @@ import { LoadingSpinner } from './components/common/LoadingSpinner';
 import { Scale } from 'lucide-react';
 
 // Auth Views
+import { LandingView } from './features/landing/LandingView';
 import { LoginView } from './features/auth/LoginView';
 import { RegisterView } from './features/auth/RegisterView';
 
@@ -31,13 +32,14 @@ import { ProfileView } from './features/shared/ProfileView';
 import { auth, db } from './lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { UserProfile, LawyerProfile } from './types/models';
+import { UserProfile, LawyerProfile, UserRole } from './types/models';
 
 export const App: React.FC = () => {
   const { user, setUser, isLoading, setLoading } = useAuthStore();
   const { activeTab, setActiveTab } = useUIStore();
 
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authMode, setAuthMode] = useState<'landing' | 'login' | 'register'>('landing');
+  const [registerRole, setRegisterRole] = useState<UserRole>('client');
   const [activeChatContext, setActiveChatContext] = useState<{ id: string; title: string } | null>(null);
 
   // Synchronize Firebase Auth state
@@ -114,6 +116,11 @@ export const App: React.FC = () => {
     }
   }, [user?.role, activeTab, setActiveTab]);
 
+  // Return to the landing page whenever the session ends (e.g. sign out).
+  useEffect(() => {
+    if (!user) setAuthMode('landing');
+  }, [user]);
+
   // Handle starting a chat from advocate directory or proposals
   const handleStartChat = (chatId: string, chatTitle: string) => {
     setActiveChatContext({ id: chatId, title: chatTitle });
@@ -168,19 +175,40 @@ export const App: React.FC = () => {
     );
   }
 
-  // Not authenticated
+  // Not authenticated — show the marketing landing page by default.
   if (!user) {
+    if (authMode === 'landing') {
+      return (
+        <>
+          <LandingView
+            onLogin={() => setAuthMode('login')}
+            onRegister={(role) => {
+              setRegisterRole(role ?? 'client');
+              setAuthMode('register');
+            }}
+          />
+          <ToastContainer />
+        </>
+      );
+    }
     if (authMode === 'login') {
       return (
         <>
-          <LoginView onSwitchToRegister={() => setAuthMode('register')} />
+          <LoginView
+            onSwitchToRegister={() => setAuthMode('register')}
+            onBackToLanding={() => setAuthMode('landing')}
+          />
           <ToastContainer />
         </>
       );
     }
     return (
       <>
-        <RegisterView onSwitchToLogin={() => setAuthMode('login')} />
+        <RegisterView
+          onSwitchToLogin={() => setAuthMode('login')}
+          initialRole={registerRole}
+          onBackToLanding={() => setAuthMode('landing')}
+        />
         <ToastContainer />
       </>
     );

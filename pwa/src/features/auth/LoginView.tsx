@@ -5,13 +5,14 @@ import { loginUser, signInWithGoogle } from '../../services/authService';
 import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
-import { Mail, Lock, LogIn, Scale } from 'lucide-react';
+import { Mail, Lock, LogIn, Scale, ArrowLeft } from 'lucide-react';
 
 interface Props {
   onSwitchToRegister: () => void;
+  onBackToLanding?: () => void;
 }
 
-export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
+export const LoginView: React.FC<Props> = ({ onSwitchToRegister, onBackToLanding }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -58,6 +59,15 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
   return (
     <div className="min-h-screen w-full py-8 sm:py-12 px-4 sm:px-6 flex flex-col items-center justify-start sm:justify-center bg-slate-950 bg-[radial-gradient(ellipse_at_50%_0%,#1A365D_0%,#020617_80%)] overflow-y-auto">
       <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-100 my-auto space-y-6">
+        {onBackToLanding && (
+          <button
+            type="button"
+            onClick={onBackToLanding}
+            className="mx-auto flex items-center gap-1.5 text-[11px] font-semibold text-slate-400 hover:text-[#1A365D] transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={14} /> Back to home
+          </button>
+        )}
         {/* Brand header */}
         <div className="text-center space-y-2">
           <div className="w-14 h-14 rounded-2xl bg-[#1A365D] inline-flex items-center justify-center text-[#C5A880] shadow-md">

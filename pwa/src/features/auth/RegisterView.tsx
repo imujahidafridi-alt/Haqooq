@@ -6,14 +6,16 @@ import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { UserRole, PracticeArea } from '../../types/models';
 import { CANONICAL_PRACTICE_AREAS, CITIES } from '../../constants/legalDomains';
-import { User, Briefcase, Mail, Lock, CheckCircle2, Scale, MapPin, ChevronDown } from 'lucide-react';
+import { User, Briefcase, Mail, Lock, CheckCircle2, Scale, MapPin, ChevronDown, ArrowLeft } from 'lucide-react';
 
 interface Props {
   onSwitchToLogin: () => void;
+  initialRole?: UserRole;
+  onBackToLanding?: () => void;
 }
 
-export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
-  const [role, setRole] = useState<UserRole>('client');
+export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = 'client', onBackToLanding }) => {
+  const [role, setRole] = useState<UserRole>(initialRole);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -107,6 +109,15 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
   return (
     <div className="min-h-screen w-full py-8 sm:py-12 px-4 sm:px-6 flex flex-col items-center justify-start sm:justify-center bg-slate-950 bg-[radial-gradient(ellipse_at_50%_0%,#1A365D_0%,#020617_80%)] overflow-y-auto">
       <div className="w-full max-w-lg bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-100 my-auto flex flex-col gap-6">
+        {onBackToLanding && (
+          <button
+            type="button"
+            onClick={onBackToLanding}
+            className="mx-auto flex items-center gap-1.5 text-[11px] font-semibold text-slate-400 hover:text-[#1A365D] transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={14} /> Back to home
+          </button>
+        )}
         {/* Brand header */}
         <div className="text-center flex flex-col items-center gap-2">
           <div className="w-14 h-14 rounded-2xl bg-[#1A365D] inline-flex items-center justify-center text-[#C5A880] shadow-md ring-4 ring-blue-50/50">
