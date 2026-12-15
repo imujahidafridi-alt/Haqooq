@@ -30,9 +30,7 @@ The platform utilizes Firebase Authentication to manage the following distinct u
 * **Profile Management:**
     * Update personal details (Full Name, Phone Number).
     * Custom avatar upload (images uploaded to Firebase Storage under `avatars/` path).
-* **AI Case Classification:** 
-    * Clients describe their legal problem in plain English.
-    * The client-side application analyzes the text using the Groq LLaMA 3.3 API model (with a local regex-based NLP parsing fallback if the API key is not configured) to categorize the case into one of the core specialties (Property / Real Estate Law, Family Law, Corporate Law, Criminal Law, Civil Litigation).
+
 * **Case Marketplace (Posting):** 
     * Post categorized legal cases to the marketplace with a title, description, category, and an optional budget limit in PKR.
 * **Case Management & Proposals:** 
@@ -75,9 +73,9 @@ The platform utilizes Firebase Authentication to manage the following distinct u
 ## 6. Monetization & Manual P2P Payment Verification
 To support monetization, the application implements a manual Peer-to-Peer (P2P) payment verification flow:
 * **Credit Packs:** Lawyers purchase credits to place marketplace bids:
-    * *Starter Pack:* 10 Credits for PKR 250 (12-month validity).
-    * *Professional Pack:* 50 Credits for PKR 1,000 (Lifetime validity, featured search placement).
-    * *Elite Pack:* 100 Credits for PKR 1,800 (Lifetime validity, highlighted profile, dedicated support).
+    * *Starter Pack:* 10 Credits for PKR 100 (12-month validity).
+    * *Professional Pack:* 100 Credits for PKR 1,000 (Lifetime validity, featured search placement).
+    * *Elite Pack:* 200 Credits for PKR 1,800 (Lifetime validity, highlighted profile, dedicated support).
 * **Interactive Easypaisa P2P Checkout:** 
     * Displays instructions to transfer the package amount via Easypaisa to the designated account title (Mujahid Afridi) and number (03139330041).
     * Forms capture transaction proof: Sender Account Title, Sender Easypaisa Number, Transaction ID / Reference Number, Transaction Date & Time, and an optional image upload of the payment receipt (stored in Firebase Storage under `receipts/`).

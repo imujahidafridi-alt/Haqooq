@@ -555,7 +555,6 @@ classDiagram
     }
 
     class CaseService {
-        +classifyCaseWithAI(String desc)
         +postCaseToMarketplace(String clientId, String clientName, String title, String description, String category, float budget)
         +acceptProposal(String proposalId, String caseId, String lawyerId, String clientId, float amount)
         +closeCase(String caseId, String closedBy)

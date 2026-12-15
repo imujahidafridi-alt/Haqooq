@@ -23,7 +23,7 @@ var __importStar = (this && this.__importStar) || function (mod) {
     return result;
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteUserAccount = exports.reconcileAlgoliaIndex = exports.onReviewCreated = exports.submitProposal = exports.onCaseUpdate = exports.onCaseStateChangeAudit = exports.onUserUpdate = exports.classifyCaseAI = void 0;
+exports.deleteUserAccount = exports.reconcileAlgoliaIndex = exports.onReviewCreated = exports.acceptCaseProposal = exports.submitProposal = exports.onCaseUpdate = exports.onCaseStateChangeAudit = exports.onUserUpdate = void 0;
 const functions = __importStar(require("firebase-functions"));
 const admin = __importStar(require("firebase-admin"));
 // Use named import for algoliasearch v5 compatibility
@@ -34,97 +34,6 @@ const ALGOLIA_ID = process.env.ALGOLIA_APP_ID || 'MOCK_APP_ID';
 const ALGOLIA_ADMIN_KEY = process.env.ALGOLIA_API_KEY || 'MOCK_ADMIN_KEY';
 const ALGOLIA_INDEX_NAME = 'lawyers_index';
 const client = (0, algoliasearch_1.algoliasearch)(ALGOLIA_ID, ALGOLIA_ADMIN_KEY);
-/**
- * 1. AI Case Classification (Callable Function)
- * In production, this proxies out to Groq securely.
- */
-exports.classifyCaseAI = functions.https.onCall(async (data, context) => {
-    if (!context.auth) {
-        throw new functions.https.HttpsError('unauthenticated', 'Must be logged in to classify cases.');
-    }
-    const description = data.description || '';
-    if (!description.trim()) {
-        return { category: 'Civil Litigation' };
-    }
-    const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
-    if (!GROQ_API_KEY) {
-        console.warn("GROQ_API_KEY is not set. Falling back to NLP simulation.");
-        const lowerDesc = description.toLowerCase();
-        let category = 'Civil Litigation';
-        if (/(property|land|estate|tenant|evict|lease|mortgage)/.test(lowerDesc)) {
-            category = 'Property / Real Estate Law';
-        }
-        else if (/(divorce|child|marriage|custody|alimony|spouse)/.test(lowerDesc)) {
-            category = 'Family Law';
-        }
-        else if (/(business|corporate|contract|fraud|equity|startup)/.test(lowerDesc)) {
-            category = 'Corporate Law';
-        }
-        else if (/(arrest|murder|fraud|police|jail|bail|criminal|theft)/.test(lowerDesc)) {
-            category = 'Criminal Law';
-        }
-        return { category };
-    }
-    try {
-        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${GROQ_API_KEY}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                model: 'llama-3.3-70b-versatile',
-                response_format: { type: "json_object" },
-                messages: [
-                    {
-                        role: 'system',
-                        content: `You are an expert legal AI classifier.
-Study the case description thoroughly before categorizing.
-You must return a valid JSON object with EXACTLY two keys:
-1) "analysis": A brief 1-sentence analysis of the case.
-2) "category": Must be STRICTLY ONE of these exact strings: "Property / Real Estate Law", "Family Law", "Corporate Law", "Criminal Law", "Civil Litigation". 
-
-Note: Landlord/tenant disputes, rent issues, and evictions fall under "Property / Real Estate Law".`
-                    },
-                    {
-                        role: 'user',
-                        content: description
-                    }
-                ],
-                temperature: 0.1,
-                max_tokens: 150
-            })
-        });
-        if (!response.ok) {
-            throw new Error(`Groq API error: ${response.statusText}`);
-        }
-        const result = await response.json();
-        let aiOutput = { category: 'Civil Litigation', analysis: '' };
-        try {
-            aiOutput = JSON.parse(result.choices[0].message.content);
-        }
-        catch (e) {
-            console.warn("Failed to parse LLM JSON:", result.choices[0].message.content);
-        }
-        console.log("AI Case Study Analysis:", aiOutput.analysis);
-        let aiCategory = aiOutput.category;
-        const validCategories = [
-            'Property / Real Estate Law',
-            'Family Law',
-            'Corporate Law',
-            'Criminal Law',
-            'Civil Litigation'
-        ];
-        if (!validCategories.includes(aiCategory)) {
-            aiCategory = 'Civil Litigation'; // Fallback
-        }
-        return { category: aiCategory };
-    }
-    catch (error) {
-        console.error("Groq AI Error:", error);
-        return { category: 'Civil Litigation' }; // Fallback on failure
-    }
-});
 /**
  * 2. Sync Verified Lawyers to Algolia
  * Keeps the 'users' collection in sync with the fast search index.
@@ -239,8 +148,10 @@ exports.submitProposal = functions.https.onCall(async (data, context) => {
         throw new functions.https.HttpsError('unauthenticated', 'Must be authenticated to submit a proposal.');
     }
     const lawyerId = context.auth.uid;
-    const { caseId, bidAmount, message } = data;
-    if (!caseId || typeof bidAmount !== 'number' || bidAmount <= 0 || !message?.trim()) {
+    const { caseId, bidAmount, message } = data || {};
+    if (typeof caseId !== 'string' || !caseId.trim() || caseId.includes('/') || caseId.length > 300 ||
+        !Number.isFinite(bidAmount) || bidAmount <= 0 || bidAmount > 100000000 ||
+        typeof message !== 'string' || message.trim().length < 15 || message.trim().length > 2000) {
         throw new functions.https.HttpsError('invalid-argument', 'Valid case ID, positive bid amount, and proposal message are required.');
     }
     const db = admin.firestore();
@@ -310,6 +221,58 @@ exports.submitProposal = functions.https.onCall(async (data, context) => {
         return { success: true, proposalId, credits: currentCredits - 1 };
     });
 });
+exports.acceptCaseProposal = functions.https.onCall(async (data, context) => {
+    const uid = context.auth?.uid;
+    if (!uid)
+        throw new functions.https.HttpsError('unauthenticated', 'Sign in to accept a proposal.');
+    const { caseId, proposalId } = data || {};
+    if (![caseId, proposalId].every(id => typeof id === 'string' && id.length > 0 && !id.includes('/'))) {
+        throw new functions.https.HttpsError('invalid-argument', 'Choose a case and proposal.');
+    }
+    const db = admin.firestore();
+    const caseRef = db.collection('cases').doc(caseId);
+    const proposalRef = db.collection('proposals').doc(proposalId);
+    return db.runTransaction(async (tx) => {
+        const [matter, proposal, client] = await tx.getAll(caseRef, proposalRef, db.collection('users').doc(uid));
+        if (matter.get('clientId') !== uid || client.get('role') !== 'client' || client.get('status') === 'suspended') {
+            throw new functions.https.HttpsError('permission-denied', 'Only the case owner can hire a lawyer.');
+        }
+        if (!proposal.exists || proposal.get('caseId') !== caseId) {
+            throw new functions.https.HttpsError('not-found', 'Proposal does not belong to this case.');
+        }
+        if (matter.get('acceptedProposalId') === proposalId)
+            return { accepted: true };
+        if (matter.get('status') !== 'open' || proposal.get('status') !== 'pending') {
+            throw new functions.https.HttpsError('failed-precondition', 'This case or proposal is no longer open.');
+        }
+        const lawyerId = proposal.get('lawyerId');
+        const lawyer = await tx.get(db.collection('users').doc(lawyerId));
+        if (lawyer.get('role') !== 'lawyer' || lawyer.get('status') !== 'verified') {
+            throw new functions.https.HttpsError('failed-precondition', 'This lawyer is no longer available.');
+        }
+        const proposals = await tx.get(db.collection('proposals').where('caseId', '==', caseId));
+        for (const entry of proposals.docs) {
+            tx.update(entry.ref, { status: entry.id === proposalId ? 'accepted' : 'rejected' });
+        }
+        const now = Date.now();
+        const timestamp = admin.firestore.FieldValue.serverTimestamp();
+        tx.update(caseRef, {
+            status: 'active', assignedLawyerId: lawyerId, acceptedProposalId: proposalId,
+            timeline: admin.firestore.FieldValue.arrayUnion({
+                id: String(now), date: now, title: 'Lawyer Assigned', description: 'The client accepted a proposal.'
+            })
+        });
+        tx.set(db.collection('chats').doc(caseId), {
+            id: caseId, caseId, participants: [uid, lawyerId], updatedAt: timestamp,
+            createdAt: timestamp, lastMessage: 'Chat started. You can now discuss the case.'
+        }, { merge: true });
+        tx.set(db.collection('notifications').doc(), {
+            userId: lawyerId, title: 'Proposal accepted', body: 'A client has hired you.',
+            caseId, read: false, createdAt: timestamp
+        });
+        return { accepted: true };
+    });
+});
 /**
  * 6. Server-Side Lawyer Rating Recalculation Trigger
  * Listens to '/reviews/{reviewId}' creation, calculates the updated average rating,
@@ -326,9 +289,10 @@ exports.onReviewCreated = functions.firestore.document('reviews/{reviewId}')
     const lawyerRef = db.collection('users').doc(lawyerId);
     try {
         await db.runTransaction(async (transaction) => {
-            const lawyerDoc = await transaction.get(lawyerRef);
-            if (!lawyerDoc.exists)
+            const [lawyerDoc, review] = await transaction.getAll(lawyerRef, snapshot.ref);
+            if (!lawyerDoc.exists || !review.exists || review.get('aggregatedAt'))
                 return;
+            transaction.update(snapshot.ref, { aggregatedAt: admin.firestore.FieldValue.serverTimestamp() });
             const lawyer = lawyerDoc.data() || {};
             const currentRating = typeof lawyer.rating === 'number' ? lawyer.rating : 0;
             const currentCount = typeof lawyer.ratingCount === 'number' ? lawyer.ratingCount : 0;

@@ -1,15 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useAuthStore } from '../../store/authStore';
 import { useUiStore } from '../../store/uiStore';
-import { postCaseToMarketplace, classifyCaseWithAI } from '../../services/caseService';
+import { postCaseToMarketplace } from '../../services/caseService';
 import { Card } from '../../components/common/Card';
 import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { CANONICAL_PRACTICE_AREAS, CITIES } from '../../constants/legalDomains';
 import { CourtLevel, UrgencyLevel, BudgetType } from '../../types/models';
-import { 
-  Sparkles, 
+import {
   Send, 
   CheckCircle2, 
   Clock, 
@@ -53,7 +52,6 @@ export const PostCaseView: React.FC<Props> = ({ onSuccess }) => {
   const [budgetType, setBudgetType] = useState<BudgetType>('open_to_quotes');
   const [budgetAmount, setBudgetAmount] = useState<string>('');
 
-  const [isClassifying, setIsClassifying] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
   const [publishedCaseId, setPublishedCaseId] = useState<string | null>(null);
@@ -103,24 +101,6 @@ export const PostCaseView: React.FC<Props> = ({ onSuccess }) => {
     }, 800);
     return () => clearTimeout(timer);
   }, [title, description, category, city, jurisdictionCity, courtLevel, urgency, budgetType, budgetAmount, draftKey]);
-
-  const handleAiClassification = async () => {
-    if (!description.trim() || description.trim().length < 15) {
-      addToast('Please write at least a few sentences describing your legal matter first.', 'info');
-      return;
-    }
-
-    setIsClassifying(true);
-    try {
-      const suggestedCategory = await classifyCaseWithAI(description);
-      setCategory(suggestedCategory);
-      addToast(`AI Classified case under "${suggestedCategory}".`, 'success');
-    } catch (e) {
-      addToast('AI classification fallback applied.', 'info');
-    } finally {
-      setIsClassifying(false);
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -246,15 +226,6 @@ export const PostCaseView: React.FC<Props> = ({ onSuccess }) => {
                 <label className="text-xs font-semibold text-slate-700">
                   Detailed Statement of Facts (Min 25 characters)
                 </label>
-                <button
-                  type="button"
-                  onClick={handleAiClassification}
-                  disabled={isClassifying}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8C6D3B] bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3 py-1 rounded-full transition-all cursor-pointer"
-                >
-                  <Sparkles size={13} className="text-amber-600" />
-                  <span>{isClassifying ? 'Analyzing...' : 'Auto-Classify with AI'}</span>
-                </button>
               </div>
 
               <textarea

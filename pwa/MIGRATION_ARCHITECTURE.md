@@ -27,7 +27,7 @@ The mobile codebase remains the canonical source of truth for business logic, da
 
 ### 2.2 Roles & Access Matrix
 1. **Client:**
-   - Post legal cases (AI classification via Groq LLaMA / local NLP fallback, court levels, urgency, budget presets)
+   - Post legal cases (manual practice-area selection, court levels, urgency, budget presets)
    - Active cases management with chronological timeline milestones
    - Proposal evaluation and atomic proposal acceptance (assigns lawyer, creates chat thread)
    - Case closure and 5-star advocate rating & review submission
@@ -56,7 +56,7 @@ The mobile codebase remains the canonical source of truth for business logic, da
 | **User Sign-In** | `LoginScreen.tsx` | Email/password, Google Sign-in, form validation, error taxonomy | Firebase Auth (`signInWithEmailAndPassword`, `signInWithPopup`) | Clean accessible web form with password toggle & Google button | Must Reproduce |
 | **User Registration** | `RegisterScreen.tsx` | Role selection (client vs lawyer), lawyer city & specialization, password strength rules, registration intent | Firebase Auth + Firestore `registration_intents` + `users` | Interactive multi-step or role-gated registration flow | Must Reproduce |
 | **Password Reset** | `ForgotPasswordScreen.tsx` | Email validation, dispatch reset email | Firebase Auth (`sendPasswordResetEmail`) | Web modal or standalone page with clear confirmation | Must Reproduce |
-| **Post Case** | `PostCaseScreen.tsx` | AI classification (Groq/NLP), auto-save draft to local storage, court levels, urgency turnaround, budget presets | Firestore `cases`, Groq API / local fallback, `localStorage` | Rich responsive form, draft persistence, live category selector | Must Reproduce |
+| **Post Case** | `PostCaseScreen.tsx` | Manual practice-area selection, auto-save draft to local storage, court levels, urgency turnaround, budget presets | Firestore `cases`, `localStorage` | Rich responsive form, draft persistence, live category selector | Must Reproduce |
 | **Client Cases** | `ActiveCasesScreen.tsx` | Real-time snapshots, status filters (open/active/closed), timeline display | Firestore `cases` where `clientId == user.id` | Multi-column desktop grid / responsive mobile cards, timeline | Must Reproduce |
 | **Proposals Evaluation** | `ProposalsScreen.tsx` | List pending bids, view lawyer details & rating, atomic acceptance transaction | Firestore `proposals`, `cases`, `chats` | Side-by-side bid comparison modal/view, accept button | Must Reproduce |
 | **Case Feed** | `FeedScreen.tsx` | Open cases marketplace, verification check, 1-credit proposal submission, duplicate bid prevention | Firestore `cases`, `proposals`, `transactions` | Desktop filterable grid, urgent badges, proposal submission modal | Must Reproduce |
