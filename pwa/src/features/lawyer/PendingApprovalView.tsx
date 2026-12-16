@@ -27,6 +27,7 @@ export const PendingApprovalView: React.FC = () => {
   const [application, setApplication] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
+  const [notificationsError, setNotificationsError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [fullName, setFullName] = useState(user?.displayName || '');
   const [barCouncil, setBarCouncil] = useState(user?.barCouncil || '');
@@ -71,10 +72,13 @@ export const PendingApprovalView: React.FC = () => {
     );
     const stopNotifications = onSnapshot(
       query(collection(db, 'notifications'), where('userId', '==', user.id), orderBy('createdAt', 'desc'), limit(5)),
-      snapshot => setNotifications(snapshot.docs.map(notification => ({ id: notification.id, ...notification.data() }))),
+      snapshot => {
+        setNotifications(snapshot.docs.map(notification => ({ id: notification.id, ...notification.data() })));
+        setNotificationsError(false);
+      },
       error => {
         console.error('Could not load verification notifications:', error);
-        addToast('Could not load your latest notifications.', 'error');
+        setNotificationsError(true);
       }
     );
     return () => { stopIntent(); stop(); stopHistory(); stopNotifications(); };
@@ -144,9 +148,11 @@ export const PendingApprovalView: React.FC = () => {
     <main className="min-h-screen bg-slate-50 px-4 py-8">
       <Card className="mx-auto w-full max-w-2xl space-y-6 p-6 sm:p-8">
         <div>
-          <p className="text-sm font-semibold text-[#1A365D]">Lawyer verification</p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">License verification application</h1>
-          <p className="mt-2 text-sm text-slate-600">Submit your details and license for a manual review. Your account can access the marketplace after approval.</p>
+          <p className="text-sm font-semibold text-[#1A365D]">{suspended ? 'Account status' : 'Lawyer verification'}</p>
+          <h1 className="mt-1 text-2xl font-bold text-slate-900">{suspended ? 'Account suspended' : 'License verification application'}</h1>
+          <p className="mt-2 text-sm text-slate-600">{suspended
+            ? 'Your lawyer account is suspended and cannot use the marketplace. You can still review account updates below. Contact support if you need help.'
+            : 'Submit your details and license for a manual review. Your account can access the marketplace after approval.'}</p>
         </div>
         {notifications.length > 0 && <section className="rounded-xl border border-blue-100 bg-blue-50/60 p-4">
           <h2 className="text-sm font-bold text-slate-800">Latest updates</h2>
@@ -173,8 +179,9 @@ export const PendingApprovalView: React.FC = () => {
             })}
           </ul>
         </section>}
+        {notificationsError && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Your account is available, but updates could not be loaded right now. Please try again later.</p>}
         {loading ? <p>Loading your application…</p> : <>
-          {suspended && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">Your account is suspended. Contact support for assistance.</p>}
+          {suspended && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">Your account is suspended. Contact support at {SUPPORT_CONFIG.phone} for assistance.</p>}
           {submitted && <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">Your application is under review. We will update your account after the review.</p>}
           {submitted && application?.licenseNumber && <div className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-xs font-semibold uppercase text-slate-500">Enrollment or license number</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{application.licenseNumber}</p></div>}
           {needsInformation && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900"><strong>More information required.</strong> {application?.reviewReason || user?.rejectionReason} Update your application and submit it again.</p>}

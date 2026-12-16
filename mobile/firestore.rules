@@ -321,9 +321,10 @@ service cloud.firestore {
 
     match /notifications/{notificationId} {
       allow create: if false;
-      allow read: if isActiveUser() && resource.data.userId == request.auth.uid;
-      allow update: if isActiveUser() && 
-                       resource.data.userId == request.auth.uid && 
+      // Suspended users retain read-only access to their own notifications so
+      // they can see the suspension notice and support instructions.
+      allow read: if isOwner(resource.data.userId);
+      allow update: if isOwner(resource.data.userId) &&
                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       allow delete: if false; 
     }
