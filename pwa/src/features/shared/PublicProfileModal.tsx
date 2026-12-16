@@ -23,6 +23,7 @@ interface Props {
   onClose: () => void;
   userId: string | null;
   onStartChat?: (chatId: string, chatTitle: string) => void;
+  showConsultationAction?: boolean;
 }
 
 export const PublicProfileModal: React.FC<Props> = ({
@@ -30,6 +31,7 @@ export const PublicProfileModal: React.FC<Props> = ({
   onClose,
   userId,
   onStartChat,
+  showConsultationAction = true,
 }) => {
   const { user: currentUser } = useAuthStore();
   const { addToast } = useUIStore();
@@ -49,7 +51,7 @@ export const PublicProfileModal: React.FC<Props> = ({
       setLoading(true);
       setProfile(null);
       try {
-        const snap = await getDoc(doc(db, 'users', userId));
+        const snap = await getDoc(doc(db, 'public_profiles', userId));
         if (snap.exists()) {
           const data = snap.data();
           if (data.role !== 'lawyer' || data.status !== 'verified') {
@@ -128,7 +130,7 @@ export const PublicProfileModal: React.FC<Props> = ({
     setIsInitiating(true);
     try {
       // Confirm advocate is still verified in Firestore
-      const freshSnap = await getDoc(doc(db, 'users', profile!.id));
+      const freshSnap = await getDoc(doc(db, 'public_profiles', profile!.id));
       if (!freshSnap.exists() || freshSnap.data()?.status !== 'verified') {
         addToast('This advocate is currently not accepting new consultations', 'warning');
         setIsInitiating(false);
@@ -307,7 +309,7 @@ export const PublicProfileModal: React.FC<Props> = ({
                 <Button variant="outline" onClick={onClose}>
                   Close
                 </Button>
-                {currentUser?.id !== profile.id && (
+                {currentUser?.id !== profile.id && showConsultationAction && (
                   <Button
                     variant="primary"
                     loading={isInitiating}

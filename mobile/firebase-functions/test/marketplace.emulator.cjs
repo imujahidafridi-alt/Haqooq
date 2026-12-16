@@ -40,6 +40,9 @@ async function testWorkflow() {
       await setDoc(verification, { fullName: 'Draft Lawyer', barCouncil: '', licenseNumber: '',
         courtLevel: '', enrollmentDate: '', expiryDate: '', relativeName: '', status: 'draft' });
       assert.equal((await getDoc(verification)).get('status'), 'draft');
+      await assert.rejects(updateDoc(verification, { licenseNumber: '12A' }), { code: 'permission-denied' });
+      await updateDoc(verification, { licenseNumber: '00123' });
+      assert.equal((await getDoc(verification)).get('licenseNumber'), '00123');
       const details = { fullName: 'Test Lawyer', barCouncil: 'Punjab Bar Council', licenseNumber: '1234',
         courtLevel: 'lower_court', enrollmentDate: '', expiryDate: '', relativeName: '',
         documentPath: 'credentials/' + actor.uid + '/license', declaration: true, status: 'submitted', submittedAt: Date.now() };

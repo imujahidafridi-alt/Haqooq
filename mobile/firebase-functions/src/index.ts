@@ -2,6 +2,11 @@ import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
 // Use named import for algoliasearch v5 compatibility
 import { algoliasearch } from 'algoliasearch';
+import {
+  processCancelledProposalReconciliations,
+  processCaseDeadlineReminders,
+} from './caseMaintenance';
+import { backfillPublicProfiles, syncPublicProfile } from './publicProfiles';
 
 admin.initializeApp();
 
@@ -18,8 +23,9 @@ const client = algoliasearch(ALGOLIA_ID, ALGOLIA_ADMIN_KEY);
  */
 export const onUserUpdate = functions.firestore.document('users/{userId}')
   .onWrite(async (change, context) => {
-    const after = change.after.exists ? change.after.data() : null;
+    const after = change.after.exists ? change.after.data() ?? null : null;
     const userId = context.params.userId;
+    await syncPublicProfile(userId, after);
 
     // Delete or unverified scenario: purge immediately from search index
     if (!after || after.role !== 'lawyer' || after.status !== 'verified') {
@@ -60,6 +66,14 @@ export const onUserUpdate = functions.firestore.document('users/{userId}')
     }
   });
 
+export const backfillPublicProfileProjections = functions.runWith({ timeoutSeconds: 300 })
+  .pubsub.schedule('every 15 minutes')
+  .timeZone('UTC')
+  .onRun(async () => {
+    await backfillPublicProfiles();
+    return null;
+  });
+
 /**
  * 3. Immutable Backend Audit Logging
  * Securely logs every critical state change (e.g. Case Open -> Active) using an append-only structure.
@@ -78,9 +92,26 @@ export const onCaseStateChangeAudit = functions.firestore.document('cases/{caseI
         newState: afterStats.status,
         timestamp: admin.firestore.FieldValue.serverTimestamp(),
         // Since it's a backend trigger we infer the actor based on state logic
-        actorId: afterStats.status === 'closed' ? afterStats.assignedLawyerId : afterStats.clientId,
+        actorId: afterStats.statusChangedBy || afterStats.restoredBy ||
+          (afterStats.status === 'closed' ? afterStats.assignedLawyerId : afterStats.clientId),
       });
     }
+  });
+
+export const deliverCaseResponseReminders = functions.runWith({ timeoutSeconds: 300 })
+  .pubsub.schedule('every 30 minutes')
+  .timeZone('UTC')
+  .onRun(async () => {
+    await processCaseDeadlineReminders();
+    return null;
+  });
+
+export const retryCancelledProposalReconciliation = functions.runWith({ timeoutSeconds: 300 })
+  .pubsub.schedule('every 15 minutes')
+  .timeZone('UTC')
+  .onRun(async () => {
+    await processCancelledProposalReconciliations();
+    return null;
   });
 
 /**
@@ -239,7 +270,7 @@ export const acceptCaseProposal = functions.https.onCall(async (data, context) =
       throw new functions.https.HttpsError('not-found', 'Proposal does not belong to this case.');
     }
     if (matter.get('acceptedProposalId') === proposalId) return { accepted: true };
-    if (matter.get('status') !== 'open' || proposal.get('status') !== 'pending') {
+    if (!['open', 'paused'].includes(matter.get('status')) || proposal.get('status') !== 'pending') {
       throw new functions.https.HttpsError('failed-precondition', 'This case or proposal is no longer open.');
     }
     const lawyerId = proposal.get('lawyerId');
@@ -254,7 +285,7 @@ export const acceptCaseProposal = functions.https.onCall(async (data, context) =
     const now = Date.now();
     const timestamp = admin.firestore.FieldValue.serverTimestamp();
     tx.update(caseRef, {
-      status: 'active', assignedLawyerId: lawyerId, acceptedProposalId: proposalId,
+      status: 'active', statusChangedBy: uid, assignedLawyerId: lawyerId, acceptedProposalId: proposalId,
       timeline: admin.firestore.FieldValue.arrayUnion({
         id: String(now), date: now, title: 'Lawyer Assigned', description: 'The client accepted a proposal.'
       })

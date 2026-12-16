@@ -68,7 +68,7 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({
 
   const copyAccountNumber = async () => {
     try {
-      await navigator.clipboard.writeText(SUPPORT_CONFIG.phone);
+      await navigator.clipboard.writeText(SUPPORT_CONFIG.easypaisaNumber);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
       addToast('Easypaisa number copied to clipboard', 'info');
@@ -205,7 +205,7 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({
                 Account Title: <strong className="font-semibold">Mujahid Khan / Haqooq Legal</strong>
               </div>
               <div className="text-xl font-mono font-black text-emerald-800 tracking-wider">
-                {SUPPORT_CONFIG.phone}
+                {SUPPORT_CONFIG.easypaisaNumber}
               </div>
             </div>
             <Button
@@ -220,7 +220,7 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({
             </Button>
           </div>
           <p className="text-[11px] text-emerald-700 leading-relaxed pt-1">
-            * Open Easypaisa &gt; Money Transfer &gt; Easypaisa Account &gt; send <strong>PKR {amount}</strong> to <strong>{SUPPORT_CONFIG.phone}</strong>, then enter the TID below.
+            * Open Easypaisa &gt; Money Transfer &gt; Easypaisa Account &gt; send <strong>PKR {amount}</strong> to <strong>{SUPPORT_CONFIG.easypaisaNumber}</strong>, then enter the TID below.
           </p>
         </div>
 

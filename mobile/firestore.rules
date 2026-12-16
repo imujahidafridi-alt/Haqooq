@@ -28,9 +28,13 @@ service cloud.firestore {
     function isVerifiedLawyer() {
       return isActiveUser() && getUserData().role == 'lawyer' && getUserData().status == 'verified';
     }
+    function hasPendingCaseProposal(caseId) {
+      return exists(/databases/$(database)/documents/proposals/$(caseId + '_' + request.auth.uid)) &&
+        get(/databases/$(database)/documents/proposals/$(caseId + '_' + request.auth.uid)).data.status == 'pending';
+    }
 
     match /users/{userId} {
-      allow read: if isOwner(userId) || isAdmin() || (isActiveUser() && resource != null && resource.data.status in ['verified', 'pending', 'under_review']);
+      allow read: if isOwner(userId) || isAdmin();
       allow create: if isOwner(userId) && request.resource.data.id == userId && !request.resource.data.keys().hasAny(['verifiedAt', 'verifiedBy', 'verificationMethod', 'statusBeforeSuspension', 'barCouncil', 'licenseNumber', 'credentialUrl']) && (
         (
           request.resource.data.role == 'client' &&
@@ -149,6 +153,11 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /public_profiles/{userId} {
+      allow read: if isActiveUser() && resource.data.status == 'verified';
+      allow write: if false;
+    }
+
     match /lawyer_verifications/{userId} {
       allow read: if isOwner(userId) || isAdmin();
       function validDraft() {
@@ -158,6 +167,7 @@ service cloud.firestore {
           request.resource.data.fullName is string && request.resource.data.fullName.size() <= 150 &&
           request.resource.data.barCouncil is string && request.resource.data.barCouncil.size() <= 100 &&
           request.resource.data.licenseNumber is string && request.resource.data.licenseNumber.size() <= 100 &&
+          request.resource.data.licenseNumber.matches('^[0-9]*$') &&
           request.resource.data.courtLevel in ['', 'lower_court', 'high_court', 'supreme_court'] &&
           request.resource.data.enrollmentDate is string && request.resource.data.expiryDate is string &&
           request.resource.data.relativeName is string && request.resource.data.relativeName.size() <= 150;
@@ -174,7 +184,11 @@ service cloud.firestore {
 
     match /cases/{caseId} {
       allow read: if (isActiveUser() && resource != null && resource.data.clientId == request.auth.uid) ||
-                     (isVerifiedLawyer() && resource != null && (resource.data.status == 'open' || resource.data.assignedLawyerId == request.auth.uid)) ||
+                     (isVerifiedLawyer() && resource != null && (
+                       resource.data.status == 'open' ||
+                       resource.data.assignedLawyerId == request.auth.uid ||
+                       (resource.data.status == 'paused' && hasPendingCaseProposal(caseId))
+                     )) ||
                      isAdmin();
 
       allow create: if isActiveUser() &&
@@ -214,11 +228,25 @@ service cloud.firestore {
           'status',
           'assignedLawyerId',
           'hasBeenRated',
-          'timeline'
+          'timeline',
+          'resolution',
+          'statusChangedBy'
         ])
       ) || isAdmin();
 
       allow delete: if isAdmin();
+    }
+
+    match /case_deadline_reminders/{caseId} {
+      allow create: if isActiveUser() &&
+                      getUserData().role == 'client' &&
+                      request.resource.data.caseId == caseId &&
+                      request.resource.data.userId == request.auth.uid &&
+                      request.resource.data.status == 'pending' &&
+                      request.resource.data.dueAt is number &&
+                      getAfter(/databases/$(database)/documents/cases/$(caseId)).data.clientId == request.auth.uid &&
+                      getAfter(/databases/$(database)/documents/cases/$(caseId)).data.targetResponseAt == request.resource.data.dueAt;
+      allow read, update, delete: if false;
     }
 
     match /proposals/{proposalId} {
@@ -259,11 +287,16 @@ service cloud.firestore {
                        (
                          (
                            chatId.matches('^direct-[a-zA-Z0-9_-]+-[a-zA-Z0-9_-]+$') &&
-                           request.resource.data.participants[0] != request.resource.data.participants[1]
+                           request.resource.data.participants[0] != request.resource.data.participants[1] &&
+                           request.resource.data.type != 'proposal'
                          ) ||
                          (
-                           request.resource.data.caseId != null &&
-                           get(/databases/$(database)/documents/cases/$(request.resource.data.caseId)).data.clientId == request.auth.uid
+                           request.resource.data.type == 'case' &&
+                           request.resource.data.status == 'active' &&
+                           request.resource.data.caseId is string &&
+                           get(/databases/$(database)/documents/cases/$(request.resource.data.caseId)).data.status == 'active' &&
+                           get(/databases/$(database)/documents/cases/$(request.resource.data.caseId)).data.clientId in request.resource.data.participants &&
+                           get(/databases/$(database)/documents/cases/$(request.resource.data.caseId)).data.assignedLawyerId in request.resource.data.participants
                          )
                        );
       
@@ -271,7 +304,18 @@ service cloud.firestore {
         allow read: if isActiveUser() && (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants || isAdmin());
         allow create: if isActiveUser() && request.resource.data.senderId == request.auth.uid &&
                          request.resource.data.chatId == chatId && request.resource.data.text is string &&
-                         request.auth.uid in getAfter(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+                         request.resource.data.text.size() > 0 &&
+                         request.resource.data.text.size() <= 5000 &&
+                         request.auth.uid in getAfter(/databases/$(database)/documents/chats/$(chatId)).data.participants &&
+                         get(/databases/$(database)/documents/chats/$(chatId)).data.status != 'archived' &&
+                         (
+                           get(/databases/$(database)/documents/chats/$(chatId)).data.type != 'proposal' ||
+                           (
+                             get(/databases/$(database)/documents/chats/$(chatId)).data.status == 'negotiating' &&
+                             get(/databases/$(database)/documents/cases/$(get(/databases/$(database)/documents/chats/$(chatId)).data.caseId)).data.status in ['open', 'paused'] &&
+                             get(/databases/$(database)/documents/proposals/$(get(/databases/$(database)/documents/chats/$(chatId)).data.proposalId)).data.status == 'pending'
+                           )
+                         );
       }
     }
 

@@ -1,5 +1,5 @@
 ﻿import React, { useEffect, useState } from 'react';
-import { collection, deleteDoc, doc, getDoc, limit, onSnapshot, orderBy, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import { submitLawyerVerification, uploadFile } from '../../services/blobService';
 import { db } from '../../lib/firebase';
 import { useAuthStore } from '../../store/authStore';
@@ -11,7 +11,7 @@ import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { SUPPORT_CONFIG } from '../../constants/supportConfig';
 import { CheckCircle2, FileText, Upload } from 'lucide-react';
-import { getLicenseSubmissionError } from './verificationPolicy';
+import { getLicenseSubmissionError, isValidLicenseNumber } from './verificationPolicy';
 
 const formatDateTime = (value: unknown) => {
   if (!value) return '';
@@ -41,20 +41,19 @@ export const PendingApprovalView: React.FC = () => {
 
   useEffect(() => {
     if (!user?.id) return;
-    let active = true;
-    getDoc(doc(db, 'registration_intents', user.id)).then(snapshot => {
-      if (!active || !snapshot.exists()) return;
+    const stopIntent = onSnapshot(doc(db, 'registration_intents', user.id), snapshot => {
+      if (!snapshot.exists()) return;
       const data = snapshot.data();
       setBarCouncil(current => current || data.barCouncil || '');
       setLicenseNumber(current => current || data.licenseNumber || '');
-    }).catch(error => console.error('Could not load the registration intent:', error));
+    }, error => console.error('Could not load the registration intent:', error));
     const stop = onSnapshot(doc(db, 'lawyer_verifications', user.id), snapshot => {
       const data = snapshot.exists() ? snapshot.data() : null;
       setApplication(data);
       if (data) {
         setFullName(data.fullName || '');
-        setBarCouncil(data.barCouncil || '');
-        setLicenseNumber(data.licenseNumber || '');
+        setBarCouncil(current => data.barCouncil || current);
+        setLicenseNumber(current => data.licenseNumber || current);
         setCourtLevel(data.courtLevel || '');
         setEnrollmentDate(data.enrollmentDate || '');
         setExpiryDate(data.expiryDate || '');
@@ -78,7 +77,7 @@ export const PendingApprovalView: React.FC = () => {
         addToast('Could not load your latest notifications.', 'error');
       }
     );
-    return () => { active = false; stop(); stopHistory(); stopNotifications(); };
+    return () => { stopIntent(); stop(); stopHistory(); stopNotifications(); };
   }, [user?.id]);
 
   const suspended = user?.status === 'suspended';
@@ -89,6 +88,7 @@ export const PendingApprovalView: React.FC = () => {
 
   const saveDraft = async () => {
     if (!user || saving) return;
+    if (licenseNumber && !isValidLicenseNumber(licenseNumber)) { addToast('License number must contain digits only.', 'error'); return; }
     try {
       setSaving(true);
       await setDoc(doc(db, 'lawyer_verifications', user.id), {
@@ -106,6 +106,7 @@ export const PendingApprovalView: React.FC = () => {
     if (!fullName.trim() || !barCouncil || !licenseNumber.trim() || !courtLevel || !declared) {
       addToast('Complete the required fields and declaration.', 'error'); return;
     }
+    if (!isValidLicenseNumber(licenseNumber)) { addToast('License number must contain digits only.', 'error'); return; }
     if (enrollmentDate && expiryDate && expiryDate < enrollmentDate) {
       addToast('Expiry date cannot be before enrollment date.', 'error'); return;
     }
@@ -175,6 +176,7 @@ export const PendingApprovalView: React.FC = () => {
         {loading ? <p>Loading your application…</p> : <>
           {suspended && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">Your account is suspended. Contact support for assistance.</p>}
           {submitted && <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">Your application is under review. We will update your account after the review.</p>}
+          {submitted && application?.licenseNumber && <div className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-xs font-semibold uppercase text-slate-500">Enrollment or license number</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{application.licenseNumber}</p></div>}
           {needsInformation && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900"><strong>More information required.</strong> {application?.reviewReason || user?.rejectionReason} Update your application and submit it again.</p>}
           {rejected && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800"><strong>Application rejected.</strong> {application?.reviewReason || user?.rejectionReason || 'Please check your details and resubmit.'} A new license file is required.</p>}
           {mayEdit && <form onSubmit={submit} className="space-y-5">
@@ -186,7 +188,7 @@ export const PendingApprovalView: React.FC = () => {
                   {barCouncil && !BAR_COUNCILS.includes(barCouncil as typeof BAR_COUNCILS[number]) && <option value={barCouncil}>{barCouncil}</option>}
                   {BAR_COUNCILS.map(c => <option key={c}>{c}</option>)}
                 </select></div>
-              <Input label="Enrollment or license number" value={licenseNumber} onChange={e => setLicenseNumber(e.target.value)} maxLength={100} required />
+              <Input label="Enrollment or license number" type="text" inputMode="numeric" pattern="[0-9]*" value={licenseNumber} onChange={e => setLicenseNumber(e.target.value.replace(/[^0-9]/g, ''))} maxLength={100} helperText="Digits only" required />
               <div><label htmlFor="verification-level" className="block text-xs font-semibold uppercase text-slate-700">Court enrollment level</label>
                 <select id="verification-level" value={courtLevel} onChange={e => setCourtLevel(e.target.value)} required className="mt-2 h-11 w-full rounded-xl border border-slate-300 px-3">
                   <option value="">Select level</option><option value="lower_court">Lower court</option><option value="high_court">High Court</option><option value="supreme_court">Supreme Court</option>

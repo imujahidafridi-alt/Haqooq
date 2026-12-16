@@ -162,7 +162,8 @@ export const Header: React.FC = () => {
   };
 
   return (
-    <header className="sticky top-0 z-50 flex h-16 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/95 px-3 shadow-2xs backdrop-blur-md transition-colors sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-50 shrink-0 border-b border-slate-200/80 bg-white/95 shadow-2xs backdrop-blur-md transition-colors">
+      <div className="mx-auto flex h-16 w-full max-w-[84rem] items-center justify-between px-4 sm:px-6 lg:px-8">
       <button
         type="button"
         aria-label="Haqooq.Online home"
@@ -364,6 +365,7 @@ export const Header: React.FC = () => {
             )}
           </div>
         )}
+      </div>
       </div>
     </header>
   );

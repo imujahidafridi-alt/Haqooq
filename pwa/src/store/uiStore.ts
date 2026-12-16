@@ -29,7 +29,11 @@ export const useUiStore = create<UiState>()(
       setActiveTab: (tab) => set({ activeTab: tab }),
   activeChatId: null,
   activeChatTitle: null,
-  openChat: (chatId, title = 'Active Chat') => set({ activeChatId: chatId, activeChatTitle: title }),
+  openChat: (chatId, title = 'Active Chat') => set({
+    activeTab: 'inbox',
+    activeChatId: chatId,
+    activeChatTitle: title,
+  }),
   closeChat: () => set({ activeChatId: null, activeChatTitle: null }),
   publicProfileUserId: null,
   openPublicProfile: (userId) => set({ publicProfileUserId: userId }),

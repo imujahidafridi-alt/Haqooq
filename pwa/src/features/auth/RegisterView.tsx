@@ -7,6 +7,7 @@ import { Button } from '../../components/common/Button';
 import { UserRole, PracticeArea } from '../../types/models';
 import { CANONICAL_PRACTICE_AREAS, CITIES } from '../../constants/legalDomains';
 import { BAR_COUNCILS } from '../../constants/barCouncils';
+import { isValidLicenseNumber } from '../lawyer/verificationPolicy';
 import { User, Briefcase, Mail, Lock, CheckCircle2, Scale, MapPin, ChevronDown, ArrowLeft } from 'lucide-react';
 
 interface Props {
@@ -50,7 +51,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
     if (includeAccount && !validNumber(whatsapp)) next.whatsapp = 'Enter an 11-digit WhatsApp number starting with 03.';
     if (includeProfessional && role === 'lawyer') {
       if (!barCouncil) next.barCouncil = 'Select your Bar Council.';
-      if (!licenseNumber.trim()) next.licenseNumber = 'Enter your enrollment or license number.';
+      if (!isValidLicenseNumber(licenseNumber)) next.licenseNumber = 'Enter your enrollment or license number using digits only.';
       if (!city) next.city = 'Select your primary practice city.';
       if (!selectedSpecs.length) next.specialization = 'Select at least one practice area.';
     }
@@ -249,7 +250,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
                 </select>
                 {errors.barCouncil && <p id="barCouncil-error" role="alert" className="text-xs text-rose-600">{errors.barCouncil}</p>}
               </div>
-              <Input id="licenseNumber" label="Enrollment / license number" value={licenseNumber} onChange={e => setLicenseNumber(e.target.value)} error={errors.licenseNumber} />
+              <Input id="licenseNumber" label="Enrollment / license number" type="text" inputMode="numeric" pattern="[0-9]*" maxLength={100} value={licenseNumber} onChange={e => setLicenseNumber(e.target.value.replace(/[^0-9]/g, ''))} error={errors.licenseNumber} helperText="Digits only" />
             </>}
         {/* City Selection */}
           <div className="flex flex-col gap-1.5 w-full">

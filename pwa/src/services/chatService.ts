@@ -13,15 +13,24 @@ import { runTransaction,
   Unsubscribe 
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { ChatThread, UserProfile, LegalCase, ChatMessage } from '../types/models';
+import { ChatThread, LegalCase, ChatMessage } from '../types/models';
+import { toChatDate } from '../utils/chatDate';
 export type { ChatThread, ChatMessage };
 
-export const getUserProfile = async (userId: string): Promise<UserProfile | null> => {
+export interface ChatParticipantProfile {
+  id: string;
+  role: 'client' | 'lawyer';
+  displayName?: string;
+  photoURL?: string | null;
+}
+
+export const getUserProfile = async (userId: string): Promise<ChatParticipantProfile | null> => {
   if (!userId) return null;
   try {
-    const d = await getDoc(doc(db, 'users', userId));
-    return d.exists() ? ({ id: d.id, ...d.data() } as UserProfile) : null;
+    const d = await getDoc(doc(db, 'public_profiles', userId));
+    return d.exists() ? ({ id: d.id, ...d.data() } as ChatParticipantProfile) : null;
   } catch (error) {
+    console.warn('[chatService] getUserProfile failed:', error);
     return null;
   }
 };
@@ -32,6 +41,7 @@ export const getCaseDetails = async (caseId: string): Promise<LegalCase | null> 
     const d = await getDoc(doc(db, 'cases', caseId));
     return d.exists() ? ({ id: d.id, ...d.data() } as LegalCase) : null;
   } catch (error) {
+    console.warn('[chatService] getCaseDetails failed:', error);
     return null;
   }
 };
@@ -54,7 +64,8 @@ export const ensureChatThread = async (chatId: string, uid: string, _targetId?: 
 
 export const subscribeToInboxChats = (
   userId: string, 
-  callback: (chats: ChatThread[]) => void
+  callback: (chats: ChatThread[]) => void,
+  onError: (error: Error) => void
 ): Unsubscribe => {
   const chatsRef = collection(db, 'chats');
   const q = query(chatsRef, where('participants', 'array-contains', userId));
@@ -68,8 +79,8 @@ export const subscribeToInboxChats = (
       });
 
       results.sort((a, b) => {
-        const timeA = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : (a.updatedAt || 0);
-        const timeB = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : (b.updatedAt || 0);
+        const timeA = toChatDate(a.updatedAt)?.getTime() ?? 0;
+        const timeB = toChatDate(b.updatedAt)?.getTime() ?? 0;
         return timeB - timeA;
       });
 
@@ -77,7 +88,7 @@ export const subscribeToInboxChats = (
     },
     (error) => {
       console.warn('[chatService] subscribeToInboxChats failed:', error);
-      callback([]);
+      onError(error);
     }
   );
 };
@@ -85,6 +96,7 @@ export const subscribeToInboxChats = (
 export const listenToMessages = (
   chatId: string,
   callback: (messages: ChatMessage[]) => void,
+  onError: (error: Error) => void,
   limitCount: number = 60
 ): Unsubscribe => {
   const messagesRef = collection(db, 'chats', chatId, 'messages');
@@ -108,7 +120,7 @@ export const listenToMessages = (
     },
     (error) => {
       console.warn('[chatService] listenToMessages failed:', error);
-      callback([]);
+      onError(error);
     }
   );
 };

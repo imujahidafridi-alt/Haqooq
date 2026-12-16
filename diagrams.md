@@ -67,6 +67,8 @@ graph LR
         UC11("Approve Credit Top-Ups")
         UC12("Surveillance & Chat Moderation")
         UC13("Immutable System Audit Trail")
+        UC14("Request, Confirm, or Dispute Resolution")
+        UC15("Review Resolution Disputes")
     end
 
     %% Client mappings
@@ -75,6 +77,7 @@ graph LR
     C --- UC3
     C --- UC4
     C --- UC5
+    C --- UC14
 
     %% Lawyer mappings
     L --- UC5
@@ -82,12 +85,14 @@ graph LR
     L --- UC7
     L --- UC8
     L --- UC9
+    L --- UC14
 
     %% Admin mappings
     A --- UC10
     A --- UC11
     A --- UC12
     A --- UC13
+    A --- UC15
 ```
 
 ---
@@ -118,7 +123,8 @@ erDiagram
         string description
         string category
         float budget
-        string status "open | active | closed"
+        string status "open | paused | active | closed | cancelled"
+        map resolution "pending | disputed | confirmed | withdrawn | admin decision"
         array timeline
         int createdAt
     }
@@ -219,7 +225,8 @@ erDiagram
         string description "Required"
         string category "Required"
         number budget "Optional (PKR)"
-        string status "open | active | closed"
+        string status "open | paused | active | closed | cancelled"
+        map resolution "Mutual request and dispute state"
         array timeline "Array of milestone Maps"
         number createdAt "Timestamp"
     }
@@ -447,7 +454,7 @@ sequenceDiagram
     participant API as Next.js serverless API
 
     Lawyer->>App: Select Credit Package (Starter / Pro / Elite)
-    App-->>Lawyer: Display Easypaisa instructions (Mujahid Afridi, 03139330041)
+    App-->>Lawyer: Display Easypaisa instructions (Mujahid Afridi, 03369993032)
     Note over Lawyer: Lawyer completes external cash transfer via Easypaisa app
     Lawyer->>App: Input Tx ID, sender details, & attach receipt screenshot
     activate App
@@ -557,7 +564,8 @@ classDiagram
     class CaseService {
         +postCaseToMarketplace(String clientId, String clientName, String title, String description, String category, float budget)
         +acceptProposal(String proposalId, String caseId, String lawyerId, String clientId, float amount)
-        +closeCase(String caseId, String closedBy)
+        +requestResolution(String caseId, String reason)
+        +respondToResolution(String caseId, String action, String reason)
     }
 
     class MarketplaceService {
@@ -609,6 +617,12 @@ stateDiagram-v2
     BidsReview --> AcceptProposalState: Client accepts best quotation
     AcceptProposalState --> CreateChatSession: Launch Direct Messaging Thread
     CreateChatSession --> AddProgressUpdates: Progress updates added to timeline
-    AddProgressUpdates --> CloseCaseState: Case marked as resolved
-    CloseCaseState --> [*]
+    AddProgressUpdates --> RequestResolution: Either participant submits completion summary
+    RequestResolution --> MutualConfirmation: Other participant reviews request
+    MutualConfirmation --> Closed: Other participant confirms
+    MutualConfirmation --> Disputed: Other participant disputes with reason
+    Disputed --> AdminReview: Admin reviews both reasons
+    AdminReview --> Closed: Admin confirms resolution
+    AdminReview --> AddProgressUpdates: Admin returns case to active work
+    Closed --> [*]
 ```

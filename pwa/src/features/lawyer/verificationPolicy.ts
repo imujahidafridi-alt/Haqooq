@@ -18,3 +18,7 @@ export function isValidVerificationDate(value: string): boolean {
   const date = new Date(`${value}T00:00:00.000Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
+
+export function isValidLicenseNumber(value: string): boolean {
+  return /^[0-9]{1,100}$/.test(value);
+}

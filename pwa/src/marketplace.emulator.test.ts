@@ -13,11 +13,14 @@ vi.mock('@vercel/blob', () => ({ list: async () => ({ blobs: [], hasMore: false 
 
 import submitBid from '../api/submit-proposal';
 import acceptProposal from '../api/accept-proposal';
+import updateProposal from '../api/update-proposal';
 import submitPurchase from '../api/submit-credit-purchase';
 import submitRating from '../api/submit-rating';
 import submitReport from '../api/submit-report';
 import updateCase from '../api/update-case';
+import getCaseProposals from '../api/case-proposals';
 import deleteAccount from '../api/delete-account';
+import submitLawyerVerification from '../api/lawyer-verification-submit';
 import { applySpamRefunds, planSpamRefunds } from '../../web/lib/server/spamRefunds';
 
 vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });
@@ -38,6 +41,13 @@ suite('Vercel marketplace endpoints against Firestore emulator', () => {
     await handler({ method: 'POST', headers: { authorization: `Bearer ${uid}` }, body }, res);
     return { status, payload };
   };
+  const invokeGet = async (handler: any, uid: string, query: Record<string, string>) => {
+    let status = 200;
+    let payload: any;
+    const res: any = { setHeader: () => {}, status: (code: number) => { status = code; return res; }, json: (body: any) => { payload = body; return res; }, end: () => res };
+    await handler({ method: 'GET', headers: { authorization: `Bearer ${uid}` }, query }, res);
+    return { status, payload };
+  };
   beforeAll(async () => {
     process.env.BLOB_READ_WRITE_TOKEN = 'test-private';
     process.env.AVATARS_READ_WRITE_TOKEN = 'test-public';
@@ -52,11 +62,11 @@ suite('Vercel marketplace endpoints against Firestore emulator', () => {
   });
   afterAll(async () => {
     if (db) {
-      const groups = ['users', 'cases', 'proposals', 'transactions', 'notifications', 'credit_purchases', 'chats', 'reviews', 'reports', 'report_limits', 'audit_logs'];
+      const groups = ['users', 'cases', 'proposals', 'transactions', 'notifications', 'credit_purchases', 'chats', 'reviews', 'reports', 'report_limits', 'audit_logs', 'lawyer_verifications', 'case_deadline_reminders', 'case_proposal_reconciliations'];
       for (const group of groups) {
         const docs = await db.collection(group).get();
         const matching = docs.docs.filter(doc => JSON.stringify(doc.data()).includes(id) || doc.id.includes(id));
-        await Promise.all(matching.map(doc => doc.ref.delete()));
+        await Promise.all(matching.map(doc => group === 'lawyer_verifications' ? db.recursiveDelete(doc.ref) : doc.ref.delete()));
       }
     }
     const app = getApps().find(item => item.name === 'marketplace-test');
@@ -72,6 +82,15 @@ suite('Vercel marketplace endpoints against Firestore emulator', () => {
     expect(entries.docs[0].get('credits')).toBe(100);
     expect((await invoke(submitPurchase, lawyer, { ...body, transactionAmount: 100 })).status).toBe(400);
   });
+  it('rejects letters in license numbers and preserves leading zeroes', async () => {
+    const uid = `verification-${id}`;
+    await db.collection('users').doc(uid).set({ role: 'lawyer', status: 'pending' });
+    const body = { fullName: 'Test Lawyer', barCouncil: 'Punjab Bar Council', licenseNumber: '001A', courtLevel: 'lower_court', enrollmentDate: '', expiryDate: '', relativeName: '', declaration: true, documentPath: `credentials/${uid}/blob-test.pdf` };
+    expect((await invoke(submitLawyerVerification, uid, body)).status).toBe(400);
+    const result = await invoke(submitLawyerVerification, uid, { ...body, licenseNumber: '00123' });
+    expect(result.status).toBe(200);
+    expect((await db.collection('lawyer_verifications').doc(uid).get()).get('licenseNumber')).toBe('00123');
+  });
   it('deducts exactly once for duplicate concurrent bids and rejects bids without credits', async () => {
     const body = { caseId, bidAmount: 6000, message: 'I can assist with this matter.' };
     const results = await Promise.all([invoke(submitBid, lawyer, body), invoke(submitBid, lawyer, body)]);
@@ -80,6 +99,147 @@ suite('Vercel marketplace endpoints against Firestore emulator', () => {
     expect((await db.collection('transactions').doc(`bid_${caseId}_${lawyer}`).get()).get('creditsDeducted')).toBe(1);
     expect((await invoke(submitBid, lawyer, { ...body, caseId: `other-${id}` })).status).toBe(412);
     expect((await invoke(submitBid, otherLawyer, body)).status).toBe(200);
+  });
+  it('lets lawyers edit or withdraw pending proposals and charges a new credit on resubmission', async () => {
+    const resubmitLawyer = `resubmit-lawyer-${id}`;
+    const resubmitCase = `resubmit-case-${id}`;
+    await Promise.all([
+      db.collection('users').doc(resubmitLawyer).set({ role: 'lawyer', status: 'verified', credits: 3 }),
+      db.collection('cases').doc(resubmitCase).set({ clientId: client, status: 'open', proposalCount: 0, pendingProposalCount: 0, timeline: [] }),
+    ]);
+
+    const body = { caseId: resubmitCase, bidAmount: 10000, message: 'I can assist with this matter.' };
+    expect((await invoke(submitBid, resubmitLawyer, body)).status).toBe(200);
+    const proposalId = `${resubmitCase}_${resubmitLawyer}`;
+    expect((await invoke(updateProposal, resubmitLawyer, {
+      proposalId,
+      action: 'edit',
+      bidAmount: 12000,
+      message: 'I can provide focused legal representation.',
+    })).status).toBe(200);
+    expect((await db.collection('users').doc(resubmitLawyer).get()).get('credits')).toBe(2);
+    expect((await invoke(updateProposal, resubmitLawyer, { proposalId, action: 'withdraw' })).status).toBe(200);
+    expect((await db.collection('users').doc(resubmitLawyer).get()).get('credits')).toBe(2);
+
+    expect((await invoke(submitBid, resubmitLawyer, body)).status).toBe(200);
+    expect((await db.collection('users').doc(resubmitLawyer).get()).get('credits')).toBe(1);
+    expect((await db.collection('proposals').doc(proposalId).get()).get('attempt')).toBe(2);
+    expect((await db.collection('transactions').doc(`bid_${proposalId}_2`).get()).get('creditsDeducted')).toBe(1);
+    const refundedAttempts = await db.runTransaction(async (tx) => {
+      const refunds = await planSpamRefunds(db, tx, resubmitCase);
+      applySpamRefunds(tx, refunds, `report-${resubmitCase}`, new Date().toISOString());
+      return refunds.length;
+    });
+    expect(refundedAttempts).toBe(2);
+    expect((await db.collection('users').doc(resubmitLawyer).get()).get('credits')).toBe(3);
+  });
+  it('accepts an existing paused-case proposal beyond the former 450-proposal transaction limit', async () => {
+    const largeCaseId = `large-case-${id}`;
+    const selectedProposalId = `selected-${largeCaseId}`;
+    await db.collection('cases').doc(largeCaseId).set({ clientId: client, status: 'paused', timeline: [] });
+    const batch = db.batch();
+    for (let index = 0; index < 451; index += 1) {
+      const proposalId = index === 0 ? selectedProposalId : `proposal-${largeCaseId}-${index}`;
+      batch.set(db.collection('proposals').doc(proposalId), {
+        caseId: largeCaseId,
+        lawyerId: lawyer,
+        status: 'pending',
+      });
+    }
+    await batch.commit();
+
+    const response = await invoke(acceptProposal, client, { caseId: largeCaseId, proposalId: selectedProposalId });
+    expect(response.status).toBe(200);
+    expect((await db.collection('proposals').doc(selectedProposalId).get()).get('status')).toBe('accepted');
+    expect((await db.collection('proposals').where('caseId', '==', largeCaseId).where('status', '==', 'rejected').count().get()).data().count).toBe(450);
+  });
+  it('paginates proposal review and derives closed-case outcomes', async () => {
+    const reviewCaseId = `review-case-${id}`;
+    await db.collection('cases').doc(reviewCaseId).set({ clientId: client, status: 'active', acceptedProposalId: `review-proposal-${id}-0` });
+    const batch = db.batch();
+    for (let index = 0; index < 30; index += 1) {
+      batch.set(db.collection('proposals').doc(`review-proposal-${id}-${index}`), {
+        caseId: reviewCaseId,
+        lawyerId: index === 0 ? lawyer : otherLawyer,
+        bidAmount: 10000 + index,
+        message: 'A proposal message for review.',
+        status: 'pending',
+        createdAt: index,
+      });
+    }
+    await batch.commit();
+
+    const first = await invokeGet(getCaseProposals, client, { caseId: reviewCaseId, sort: 'newest', status: 'all' });
+    expect(first.status).toBe(200);
+    expect(first.payload.items).toHaveLength(25);
+    expect(first.payload.items.every((item: any) => item.status === 'rejected')).toBe(true);
+    const second = await invokeGet(getCaseProposals, client, {
+      caseId: reviewCaseId,
+      sort: 'newest',
+      status: 'all',
+      cursor: first.payload.nextCursor,
+    });
+    expect(second.status).toBe(200);
+    expect(second.payload.items).toHaveLength(5);
+    expect(second.payload.items.find((item: any) => item.id === `review-proposal-${id}-0`)?.status).toBe('accepted');
+    expect(second.payload.pendingCount).toBe(0);
+  });
+  it('allows the client to pause, resume, edit, and cancel a listing', async () => {
+    const managedCaseId = `managed-case-${id}`;
+    await db.collection('cases').doc(managedCaseId).set({
+      clientId: client,
+      status: 'open',
+      title: 'A test legal matter',
+      description: 'A sufficiently detailed legal case description.',
+      category: 'Family Law',
+      city: 'Peshawar',
+      timeline: [],
+    });
+    const pendingProposalId = `managed-proposal-${id}`;
+    await db.collection('proposals').doc(pendingProposalId).set({ caseId: managedCaseId, status: 'pending' });
+
+    expect((await invoke(updateCase, client, { caseId: managedCaseId, action: 'pause' })).status).toBe(200);
+    expect((await db.collection('cases').doc(managedCaseId).get()).get('status')).toBe('paused');
+    expect((await invoke(updateCase, client, { caseId: managedCaseId, action: 'resume' })).status).toBe(200);
+    expect((await invoke(updateCase, client, {
+      caseId: managedCaseId,
+      action: 'edit',
+      title: 'Updated legal matter',
+      description: 'This is a sufficiently detailed updated legal case.',
+      category: 'Civil Litigation',
+      city: 'Lahore',
+    })).status).toBe(200);
+    expect((await db.collection('cases').doc(managedCaseId).get()).get('title')).toBe('Updated legal matter');
+    expect((await invoke(updateCase, client, { caseId: managedCaseId, action: 'cancel' })).status).toBe(200);
+    expect((await db.collection('proposals').doc(pendingProposalId).get()).get('status')).toBe('rejected');
+  });
+  it('requires mutual resolution and blocks new requests while a dispute awaits review', async () => {
+    const disputedCaseId = `disputed-case-${id}`;
+    await db.collection('cases').doc(disputedCaseId).set({
+      clientId: client,
+      assignedLawyerId: lawyer,
+      status: 'active',
+      timeline: [],
+    });
+
+    expect((await invoke(updateCase, client, {
+      caseId: disputedCaseId,
+      action: 'request_resolution',
+      reason: 'The agreed legal work has been completed.',
+    })).status).toBe(200);
+    expect((await invoke(updateCase, lawyer, {
+      caseId: disputedCaseId,
+      action: 'dispute_resolution',
+      reason: 'One agreed filing still needs to be completed.',
+    })).status).toBe(200);
+    const disputedCase = await db.collection('cases').doc(disputedCaseId).get();
+    expect(disputedCase.get('status')).toBe('active');
+    expect(disputedCase.get('resolution.status')).toBe('disputed');
+    expect((await invoke(updateCase, client, {
+      caseId: disputedCaseId,
+      action: 'request_resolution',
+      reason: 'Trying to request again before review.',
+    })).status).toBe(400);
   });
   it('allows only the case owner to accept and permits only one competing hire', async () => {
     const first = `${caseId}_${lawyer}`;
@@ -123,9 +283,16 @@ suite('Vercel marketplace endpoints against Firestore emulator', () => {
     expect(notifications.size).toBe(1);
   });
   it('records one rating and updates the assigned lawyer exactly once', async () => {
-    expect((await invoke(updateCase, client, { caseId, action: 'close' })).status).toBe(200);
     const matter = await db.collection('cases').doc(caseId).get();
     const assigned = matter.get('assignedLawyerId');
+    expect((await invoke(updateCase, assigned, {
+      caseId,
+      action: 'request_resolution',
+      reason: 'The agreed case work has now been completed.',
+    })).status).toBe(200);
+    expect((await invoke(updateCase, assigned, { caseId, action: 'confirm_resolution' })).status).toBe(400);
+    expect((await invoke(updateCase, client, { caseId, action: 'confirm_resolution' })).status).toBe(200);
+    expect((await db.collection('cases').doc(caseId).get()).get('status')).toBe('closed');
     const body = { caseId, rating: 5, reviewText: 'Helpful advice' };
     expect((await invoke(submitRating, otherLawyer, body)).status).toBe(400);
     const results = await Promise.all([invoke(submitRating, client, body), invoke(submitRating, client, body)]);

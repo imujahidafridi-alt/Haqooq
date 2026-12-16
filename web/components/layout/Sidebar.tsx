@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Users, FileSearch, ShieldCheck, BarChart3, Sparkles, Settings, Bell, History, X } from 'lucide-react';
+import { Home, Users, FileSearch, ShieldCheck, BarChart3, Sparkles, Settings, Bell, History, Scale, X } from 'lucide-react';
 
 const navGroups = [
   {
@@ -10,7 +10,8 @@ const navGroups = [
     items: [
       { label: 'Dashboard', href: '/dashboard', icon: Home },
       { label: 'Users Directory', href: '/users', icon: Users },
-      { label: 'Case Management', href: '/cases', icon: FileSearch }
+      { label: 'Case Management', href: '/cases', icon: FileSearch },
+      { label: 'Resolution Disputes', href: '/case-disputes', icon: Scale }
     ]
   },
   {

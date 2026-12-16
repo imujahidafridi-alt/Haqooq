@@ -9,6 +9,7 @@ import { uploadFile } from '../../../services/blobService';
 import { auth } from '../../../services/firebaseConfig';
 import { Colors } from '../../../utils/Colors';
 import { Ionicons } from '@expo/vector-icons';
+import { SUPPORT_CONFIG } from '../../../constants/supportConfig';
 
 interface Props {
   isVisible: boolean;
@@ -53,7 +54,7 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({ isVisible, onClose, pl
   };
 
   const copyAccountNumber = async () => {
-    await Clipboard.setStringAsync('03139330041');
+    await Clipboard.setStringAsync(SUPPORT_CONFIG.easypaisaNumber);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -178,7 +179,7 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({ isVisible, onClose, pl
                 <Text style={styles.infoDetail}>Account Title: Mujahid Afridi</Text>
                 
                 <View style={styles.accountNumberRow}>
-                  <Text style={styles.accountNumberText}>Number: 03139330041</Text>
+                  <Text style={styles.accountNumberText}>Number: {SUPPORT_CONFIG.easypaisaNumber}</Text>
                   <TouchableOpacity style={styles.copyBtn} onPress={copyAccountNumber}>
                     <Ionicons name={copied ? "checkmark-circle" : "copy-outline"} size={18} color={Colors.primary} />
                     <Text style={styles.copyText}>{copied ? "Copied" : "Copy"}</Text>

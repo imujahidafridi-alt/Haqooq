@@ -10,7 +10,7 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { EasypaisaCheckoutModal } from './EasypaisaCheckoutModal';
 import { db } from '../../lib/firebase';
 import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
-import { Star, ShieldCheck, Zap, Briefcase, CheckCircle, Receipt, Clock, ExternalLink } from 'lucide-react';
+import { ShieldCheck, Zap, Briefcase, CheckCircle, Receipt, Clock, ExternalLink } from 'lucide-react';
 import { CreditPurchase } from '../../types/models';
 
 export const ProServicesView: React.FC = () => {
@@ -70,34 +70,19 @@ export const ProServicesView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-6xl mx-auto py-6 sm:py-8 space-y-6">
-      {/* Header Banner */}
-      <div className="bg-gradient-to-br from-[#1A365D] via-[#152a48] to-[#0d1b2e] rounded-3xl p-6 sm:p-8 text-white shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-        <div className="space-y-2 max-w-xl">
-          <div className="flex items-center gap-2">
-            <Star size={24} className="text-[#C5A880]" />
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-              Advocate Pro Credits
-            </h1>
-          </div>
-          <p className="text-sm text-slate-300 leading-relaxed">
-            Acquire bidding credits manually via Easypaisa to pitch to high-value client cases, connect directly with clients, and grow your practice.
-          </p>
-        </div>
-
-        <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl px-6 py-4 text-center shrink-0 w-full sm:w-auto">
-          <div className="text-xs uppercase tracking-widest text-slate-300 font-semibold">
-            Available Balance
-          </div>
-          <div className="text-3xl font-black text-[#C5A880] mt-0.5">
-            {(user as any)?.credits || 0} <span className="text-sm font-semibold text-white/80">Credits</span>
-          </div>
+    <div className="w-full space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-[#1A365D] tracking-tight">Pro Tools</h1>
+        <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
+          <Zap size={16} className="text-[#C5A880]" />
+          <span className="text-sm text-slate-600">Credits</span>
+          <strong className="text-lg text-[#1A365D]">{user?.credits ?? 0}</strong>
         </div>
       </div>
 
-      {/* Tabs */}
       <div className="flex items-center gap-4 border-b border-slate-200">
         <button
+          type="button"
           onClick={() => setActiveTab('plans')}
           className={`pb-3 px-2 text-sm sm:text-base font-bold transition-all border-b-2 cursor-pointer ${
             activeTab === 'plans'
@@ -105,9 +90,10 @@ export const ProServicesView: React.FC = () => {
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          Available Plans
+          Plans
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('history')}
           className={`pb-3 px-2 text-sm sm:text-base font-bold transition-all border-b-2 cursor-pointer flex items-center gap-2 ${
             activeTab === 'history'
@@ -115,7 +101,7 @@ export const ProServicesView: React.FC = () => {
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          <span>Purchase History</span>
+          <span>Purchase history</span>
           {history.length > 0 && (
             <span className="text-xs px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-700">
               {history.length}
@@ -124,11 +110,10 @@ export const ProServicesView: React.FC = () => {
         </button>
       </div>
 
-      {/* Plans View */}
       {activeTab === 'plans' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
           {/* Starter Pack */}
-          <Card className="flex flex-col justify-between border border-slate-200 rounded-3xl p-6 shadow-xs hover:shadow-md transition-all">
+          <Card className="flex flex-col justify-between border border-slate-200 rounded-xl shadow-xs hover:shadow-md transition-all">
             <div className="space-y-4">
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
@@ -139,24 +124,16 @@ export const ProServicesView: React.FC = () => {
                 </div>
                 <Badge variant="info" size="sm">12 Mo. Validity</Badge>
               </div>
-              <p className="text-xs sm:text-sm text-slate-500 min-h-[36px]">
-                Ideal for trying out the platform and submitting initial proposals.
-              </p>
-
               <div className="py-2">
                 <div className="text-3xl font-extrabold text-[#1A365D]">
                   PKR 100
                 </div>
                 <div className="text-xs text-slate-400 font-medium">
-                  for 10 Bidding Credits
+                  10 credits
                 </div>
               </div>
 
               <div className="space-y-2.5 pt-2 border-t border-slate-100">
-                <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700">
-                  <CheckCircle size={16} className="text-emerald-500 shrink-0" />
-                  <span>10 Bidding Credits</span>
-                </div>
                 <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700">
                   <CheckCircle size={16} className="text-emerald-500 shrink-0" />
                   <span>Standard Client Application</span>
@@ -180,7 +157,7 @@ export const ProServicesView: React.FC = () => {
           </Card>
 
           {/* Professional Pack (Featured) */}
-          <div className="relative flex flex-col justify-between border-2 border-[#C5A880] bg-slate-900 text-white rounded-3xl p-6 shadow-xl md:-translate-y-2 transition-all">
+          <div className="relative flex flex-col justify-between border-2 border-[#C5A880] bg-slate-900 text-white rounded-xl p-5 shadow-lg transition-shadow sm:p-6">
             <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[#C5A880] text-slate-950 px-3.5 py-0.5 rounded-full text-xs font-black uppercase tracking-wider shadow-sm">
               Recommended
             </div>
@@ -197,24 +174,16 @@ export const ProServicesView: React.FC = () => {
                   Lifetime
                 </span>
               </div>
-              <p className="text-xs sm:text-sm text-slate-400 min-h-[36px]">
-                Recommended for active advocates looking for maximum client visibility and value.
-              </p>
-
               <div className="py-2">
                 <div className="text-3xl font-extrabold text-[#C5A880]">
                   PKR 1,000
                 </div>
                 <div className="text-xs text-slate-400 font-medium">
-                  for 100 Bidding Credits
+                  100 credits
                 </div>
               </div>
 
               <div className="space-y-2.5 pt-2 border-t border-slate-800">
-                <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-200">
-                  <CheckCircle size={16} className="text-[#C5A880] shrink-0" />
-                  <span>100 Bidding Credits</span>
-                </div>
                 <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-200">
                   <CheckCircle size={16} className="text-[#C5A880] shrink-0" />
                   <span>Featured Placement in Search</span>
@@ -238,7 +207,7 @@ export const ProServicesView: React.FC = () => {
           </div>
 
           {/* Elite Pack */}
-          <Card className="flex flex-col justify-between border border-slate-200 rounded-3xl p-6 shadow-xs hover:shadow-md transition-all">
+          <Card className="flex flex-col justify-between border border-slate-200 rounded-xl shadow-xs hover:shadow-md transition-all">
             <div className="space-y-4">
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
@@ -249,24 +218,16 @@ export const ProServicesView: React.FC = () => {
                 </div>
                 <Badge variant="info" size="sm">Lifetime</Badge>
               </div>
-              <p className="text-xs sm:text-sm text-slate-500 min-h-[36px]">
-                Massive value for law firm owners bidding on high-budget enterprise cases.
-              </p>
-
               <div className="py-2">
                 <div className="text-3xl font-extrabold text-[#1A365D]">
                   PKR 1,800
                 </div>
                 <div className="text-xs text-slate-400 font-medium">
-                  for 200 Bidding Credits
+                  200 credits
                 </div>
               </div>
 
               <div className="space-y-2.5 pt-2 border-t border-slate-100">
-                <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700">
-                  <CheckCircle size={16} className="text-emerald-500 shrink-0" />
-                  <span>200 Bidding Credits</span>
-                </div>
                 <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700">
                   <CheckCircle size={16} className="text-emerald-500 shrink-0" />
                   <span>Premium Advocate Badge</span>
@@ -308,12 +269,12 @@ export const ProServicesView: React.FC = () => {
             </div>
           ) : history.length === 0 ? (
             <EmptyState
-              title="No Purchase History Yet"
-              description="When you buy bidding credits via Easypaisa, your submission status and receipts will show up here."
+              title="No purchase history"
+              description="Your purchases will appear here."
               icon={<Receipt size={40} />}
               action={
                 <Button variant="primary" onClick={() => setActiveTab('plans')}>
-                  View Credit Plans
+                  View plans
                 </Button>
               }
             />

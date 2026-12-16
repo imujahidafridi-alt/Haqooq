@@ -9,11 +9,12 @@ import { Input } from '../../components/common/Input';
 import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
-import { closeCase, updateCase } from '../../services/caseService';
+import { updateCase } from '../../services/caseService';
 import { LegalCase } from '../../types/models';
+import { CaseResolutionControls } from '../shared/CaseResolutionControls';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
-import { Users, MessageSquare, Plus, CheckCircle, Calendar, Flag } from 'lucide-react';
+import { Users, MessageSquare, Plus } from 'lucide-react';
 
 export const LawyerCasesView: React.FC = () => {
   const { user } = useAuthStore();
@@ -55,9 +56,12 @@ export const LawyerCasesView: React.FC = () => {
 
     setIsPostingMilestone(true);
     try {
-      await updateCase(selectedCaseForMilestone.id, 'milestone', milestoneTitle.trim(), milestoneDesc.trim());
+      await updateCase(selectedCaseForMilestone.id, 'milestone', {
+        title: milestoneTitle.trim(),
+        description: milestoneDesc.trim(),
+      });
 
-      addToast(`Milestone "${milestoneTitle}" updated on client timeline!`, 'success');
+      addToast('Client timeline updated.', 'success');
       setSelectedCaseForMilestone(null);
       setMilestoneTitle('');
       setMilestoneDesc('');
@@ -68,33 +72,9 @@ export const LawyerCasesView: React.FC = () => {
     }
   };
 
-  const handleCloseCase = async (caseId: string) => {
-    if (!window.confirm('Are you sure you want to mark this client matter as fully resolved and closed?')) {
-      return;
-    }
-
-    try {
-      await closeCase(caseId, 'Lawyer');
-      addToast('Case marked as resolved successfully.', 'success');
-    } catch (e: any) {
-      addToast(e?.message || 'Could not close case.', 'error');
-    }
-  };
-
   return (
-    <div className="py-6 sm:py-8 space-y-6">
-      <div className="pb-2 border-b border-slate-200">
-        <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1A365D] uppercase tracking-wider bg-blue-50 px-3 py-1 rounded-full">
-          <Users size={14} />
-          <span>Case Portfolio</span>
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1A365D] tracking-tight mt-1">
-          Active Client Matters
-        </h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Track retained matters, publish official court hearing milestones, and communicate with clients under privilege.
-        </p>
-      </div>
+    <div className="w-full space-y-5">
+      <h1 className="text-2xl font-bold text-[#1A365D] tracking-tight">My Clients</h1>
 
       {loading ? (
         <div className="py-16 text-center">
@@ -103,8 +83,7 @@ export const LawyerCasesView: React.FC = () => {
       ) : cases.length === 0 ? (
         <EmptyState
           icon={<Users size={36} />}
-          title="No Active Retained Matters"
-          description="Submit proposals to client listings on the Case Feed to secure engagements."
+          title="No active clients"
           action={
             <Button variant="primary" onClick={() => setActiveTab('feed')}>
               Browse Case Feed
@@ -112,7 +91,7 @@ export const LawyerCasesView: React.FC = () => {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {cases.map((item) => {
             const isActive = item.status === 'active';
             const isClosed = item.status === 'closed';
@@ -129,7 +108,7 @@ export const LawyerCasesView: React.FC = () => {
                       {item.category}
                     </span>
                     <Badge variant={isActive ? 'success' : 'neutral'} size="sm">
-                      {isActive ? 'Engaged' : 'Closed'}
+                      {isActive ? 'In progress' : isClosed ? 'Resolved' : item.status}
                     </Badge>
                   </div>
 
@@ -143,9 +122,7 @@ export const LawyerCasesView: React.FC = () => {
                       <div className="text-xs font-bold text-slate-800">
                         {item.clientName || 'Client'}
                       </div>
-                      <div className="text-[11px] text-slate-500">
-                        Jurisdiction: {item.jurisdictionCity || item.city}
-                      </div>
+                      <div className="text-[11px] text-slate-500">{item.jurisdictionCity || item.city || '—'}</div>
                     </div>
                   </div>
 
@@ -153,7 +130,7 @@ export const LawyerCasesView: React.FC = () => {
                   <div className="border-t border-slate-100 pt-3 mt-2">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                        Timeline Milestones ({item.timeline?.length || 0})
+                        Timeline ({item.timeline?.length || 0})
                       </span>
                       {isActive && (
                         <button
@@ -162,7 +139,7 @@ export const LawyerCasesView: React.FC = () => {
                           className="inline-flex items-center gap-1 text-xs font-bold text-[#1A365D] hover:underline cursor-pointer"
                         >
                           <Plus size={13} />
-                          <span>Add Event</span>
+                          <span>Add update</span>
                         </button>
                       )}
                     </div>
@@ -188,21 +165,13 @@ export const LawyerCasesView: React.FC = () => {
                   <Button
                     variant="primary"
                     className="flex-1"
-                    onClick={() => openChat(item.id, `Client: ${item.clientName || 'Matter'}`)}
+                    onClick={() => openChat(item.chatId || item.id, `Client: ${item.clientName || 'Matter'}`)}
                     icon={<MessageSquare size={16} />}
                   >
-                    Message Client
+                    Message
                   </Button>
 
-                  {isActive && (
-                    <Button
-                      variant="outline"
-                      className="text-rose-600 border-rose-200 hover:bg-rose-50"
-                      onClick={() => handleCloseCase(item.id)}
-                    >
-                      Resolve
-                    </Button>
-                  )}
+                  {isActive && <CaseResolutionControls legalCase={item} />}
                 </div>
               </Card>
             );
@@ -215,17 +184,13 @@ export const LawyerCasesView: React.FC = () => {
         <Modal
           isOpen={!!selectedCaseForMilestone}
           onClose={() => setSelectedCaseForMilestone(null)}
-          title="Add Timeline Milestone"
+          title="Add timeline update"
           maxWidth="500px"
         >
           <form onSubmit={handlePostMilestone} className="space-y-4">
-            <p className="text-sm text-slate-600">
-              Add a new official court milestone to <strong className="font-semibold text-slate-900">{selectedCaseForMilestone.title}</strong>.
-            </p>
-
             <Input
-              label="Milestone Title"
-              placeholder="e.g. Formal Defense Written Statement Filed"
+              label="Title"
+              placeholder="Enter an update"
               value={milestoneTitle}
               onChange={(e) => setMilestoneTitle(e.target.value)}
               required
@@ -233,11 +198,11 @@ export const LawyerCasesView: React.FC = () => {
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 block">
-                Description / Next Steps (Optional)
+                Details (optional)
               </label>
               <textarea
                 rows={3}
-                placeholder="e.g. Next hearing fixed before Additional District Judge on Nov 12th for arguments..."
+                placeholder="Add relevant details"
                 value={milestoneDesc}
                 onChange={(e) => setMilestoneDesc(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50/50 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A365D]/20 focus:border-[#1A365D] placeholder:text-slate-400 resize-none transition-all"
@@ -249,7 +214,7 @@ export const LawyerCasesView: React.FC = () => {
                 Cancel
               </Button>
               <Button type="submit" variant="primary" className="flex-1" loading={isPostingMilestone}>
-                Publish Milestone
+                Save update
               </Button>
             </div>
           </form>

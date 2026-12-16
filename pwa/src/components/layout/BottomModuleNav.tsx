@@ -8,7 +8,7 @@ import {
   MessageSquare,
   User,
   Compass,
-  Zap,
+  FileText,
 } from 'lucide-react';
 
 export const BottomModuleNav: React.FC = () => {
@@ -27,9 +27,8 @@ export const BottomModuleNav: React.FC = () => {
 
   const lawyerNavItems = [
     { id: 'feed', label: 'Case Feed', icon: Compass },
+    { id: 'my_proposals', label: 'Proposals', icon: FileText },
     { id: 'my_cases', label: 'My Clients', icon: Briefcase },
-    { id: 'pro', label: 'Pro Tools', icon: Zap },
-    { id: 'search', label: 'Find Lawyer', icon: Search },
     { id: 'inbox', label: 'Inbox', icon: MessageSquare },
     { id: 'profile', label: 'Profile', icon: User },
   ];

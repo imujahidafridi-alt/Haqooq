@@ -67,7 +67,7 @@ export const RegisterScreen = ({ navigation }: any) => {
     if (account && !validNumber(whatsapp)) next.whatsapp = 'Enter an 11-digit WhatsApp number starting with 03.';
     if (professional && role === 'lawyer') {
       if (!barCouncil) next.barCouncil = 'Select your Bar Council.';
-      if (!licenseNumber.trim()) next.licenseNumber = 'Enter your enrollment or license number.';
+      if (!/^[0-9]{1,100}$/.test(licenseNumber)) next.licenseNumber = 'Enter your enrollment or license number using digits only.';
       if (!city) next.city = 'Select your primary practice city.';
       if (!specialization.length) next.specialization = 'Select at least one practice area.';
     }
@@ -244,7 +244,7 @@ export const RegisterScreen = ({ navigation }: any) => {
                   </TouchableOpacity>
                   {errors.barCouncil && <Text style={styles.errorText}>{errors.barCouncil}</Text>}
                   <Text style={styles.label}>Enrollment / license number</Text>
-                  <View style={styles.inputContainer}><KeyboardAwareTextInput ref={node => { refs.current.licenseNumber = node; }} accessibilityLabel="Enrollment or license number" style={styles.input} value={licenseNumber} onChangeText={setLicenseNumber} editable={!isLoading} /></View>
+                  <View style={styles.inputContainer}><KeyboardAwareTextInput ref={node => { refs.current.licenseNumber = node; }} accessibilityLabel="Enrollment or license number" style={styles.input} value={licenseNumber} onChangeText={text => setLicenseNumber(text.replace(/[^0-9]/g, ''))} keyboardType="number-pad" maxLength={100} editable={!isLoading} /></View>
                   {errors.licenseNumber && <Text style={styles.errorText}>{errors.licenseNumber}</Text>}
                 </>}
               {role === 'lawyer' ? (

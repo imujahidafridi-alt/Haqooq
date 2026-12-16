@@ -3,6 +3,7 @@ import {
   View, 
   StyleSheet, 
   FlatList, 
+  Text,
   KeyboardAvoidingView, 
   Platform,
   Alert,
@@ -11,7 +12,8 @@ import {
 import { Input } from '../../../components/ui/Input';
 import { Button } from '../../../components/ui/Button';
 import { ChatBubble } from '../components/ChatBubble';
-import { ensureChatThread, listenToMessages, sendMessage, ChatMessage } from '../services/chatService';
+import { ensureChatThread, listenToChatThread, listenToMessages, sendMessage, ChatMessage } from '../services/chatService';
+import { ChatThread } from '../../../types/models';
 import { useAuthStore } from '../../../store/authStore';
 
 import { Colors } from '../../../utils/Colors';
@@ -28,6 +30,7 @@ export const ChatRoomScreen = ({ route, navigation }: any) => {
   const { user } = useAuthStore();
   
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [thread, setThread] = useState<ChatThread | null>(null);
   const [newMessage, setNewMessage] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
@@ -38,13 +41,17 @@ export const ChatRoomScreen = ({ route, navigation }: any) => {
   const flatListRef = useRef<FlatList>(null);
 
   useEffect(() => {
-    navigation.setOptions({ title: chatTitle });
+    setThread(null);
+    setMessages([]);
     if (!user || !chatId) { setIsLoading(false); return; }
+    setIsLoading(true);
     let active = true;
-    let unsubscribe: (() => void) | undefined;
+    let unsubscribeMessages: (() => void) | undefined;
+    let unsubscribeThread: (() => void) | undefined;
     ensureChatThread(chatId, user.id).then(() => {
       if (!active) return;
-      unsubscribe = listenToMessages(chatId, msgs => {
+      unsubscribeThread = listenToChatThread(chatId, setThread);
+      unsubscribeMessages = listenToMessages(chatId, msgs => {
         setMessages(msgs);
         setHasMore(msgs.length === messageLimit);
         setIsLoading(false);
@@ -55,11 +62,15 @@ export const ChatRoomScreen = ({ route, navigation }: any) => {
         Alert.alert('Conversation unavailable', 'Check your connection and reopen this chat.');
       }
     });
-    return () => { active = false; unsubscribe?.(); };
-  }, [chatId, chatTitle, user?.id, messageLimit, navigation]);
+    return () => { active = false; unsubscribeMessages?.(); unsubscribeThread?.(); };
+  }, [chatId, user?.id, messageLimit]);
+
+  useEffect(() => {
+    navigation.setOptions({ title: thread?.type === 'proposal' ? 'Proposal Q&A' : chatTitle });
+  }, [chatTitle, navigation, thread?.type]);
 
   const handleSend = async () => {
-    if (!newMessage.trim() || !user) return;
+    if (!newMessage.trim() || !user || thread?.status === 'archived') return;
 
     setIsSending(true);
     try {
@@ -107,29 +118,37 @@ export const ChatRoomScreen = ({ route, navigation }: any) => {
         />
       )}
 
-      {/* Input Row */}
-      <View style={styles.inputArea}>
-        <View style={styles.inputWrapper}>
-          <Input 
-            style={styles.textInput}
-            placeholder="Write a message..."
-            value={newMessage}
-            onChangeText={setNewMessage}
-            onSubmitEditing={handleSend}
-          />
+      {thread?.type === 'proposal' && thread.status === 'negotiating' && (
+        <Text style={styles.proposalNotice}>
+          Proposal clarification only. This conversation does not accept or hire the advocate.
+        </Text>
+      )}
+      {thread?.status === 'archived' ? (
+        <Text style={styles.archivedNotice}>This proposal conversation is read-only.</Text>
+      ) : (
+        <View style={styles.inputArea}>
+          <View style={styles.inputWrapper}>
+            <Input
+              style={styles.textInput}
+              placeholder="Write a message..."
+              value={newMessage}
+              onChangeText={setNewMessage}
+              onSubmitEditing={handleSend}
+            />
+          </View>
+          <TouchableOpacity
+            style={[styles.sendBtn, (!newMessage.trim() || isSending) && styles.sendBtnDisabled]}
+            onPress={handleSend}
+            disabled={!newMessage.trim() || isSending}
+          >
+            {isSending ? (
+              <ActivityIndicator size="small" color="#FFF" />
+            ) : (
+              <Ionicons name="send" size={20} color="#FFF" />
+            )}
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity 
-          style={[styles.sendBtn, (!newMessage.trim() || isSending) && styles.sendBtnDisabled]} 
-          onPress={handleSend}
-          disabled={!newMessage.trim() || isSending}
-        >
-          {isSending ? (
-            <ActivityIndicator size="small" color="#FFF" />
-          ) : (
-            <Ionicons name="send" size={20} color="#FFF" />
-          )}
-        </TouchableOpacity>
-      </View>
+      )}
     </KeyboardAvoidingView>
   );
 };
@@ -169,6 +188,23 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: Colors.border,
     alignItems: 'center'
+  },
+  proposalNotice: {
+    backgroundColor: '#FEF3C7',
+    color: '#92400E',
+    textAlign: 'center',
+    fontSize: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  archivedNotice: {
+    backgroundColor: Colors.surface,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    fontSize: 12,
+    padding: 14,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
   },
   inputWrapper: {
     flex: 1,

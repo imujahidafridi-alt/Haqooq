@@ -1,7 +1,7 @@
 ﻿import React, { useEffect, useState } from 'react';
 import { Alert, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
-import { collection, deleteDoc, doc, getDoc, limit, onSnapshot, orderBy, query, setDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, setDoc } from 'firebase/firestore';
 import { submitLawyerVerification, uploadFile } from '../../../services/blobService';
 import { db } from '../../../services/firebaseConfig';
 import { useAuthStore } from '../../../store/authStore';
@@ -27,19 +27,18 @@ export const PendingApprovalScreen = () => {
 
   useEffect(() => {
     if (!user?.id) return;
-    let active = true;
-    getDoc(doc(db, 'registration_intents', user.id)).then(snapshot => {
-      if (!active || !snapshot.exists()) return;
+    const stopIntent = onSnapshot(doc(db, 'registration_intents', user.id), snapshot => {
+      if (!snapshot.exists()) return;
       const data = snapshot.data();
       setBarCouncil(current => current || data.barCouncil || '');
       setLicenseNumber(current => current || data.licenseNumber || '');
-    }).catch(error => console.error('Could not load the registration intent:', error));
+    }, error => console.error('Could not load the registration intent:', error));
     const stop = onSnapshot(doc(db, 'lawyer_verifications', user.id), snapshot => {
       const data = snapshot.exists() ? snapshot.data() : null;
       setApplication(data);
       if (data) {
-        setFullName(data.fullName || ''); setBarCouncil(data.barCouncil || '');
-        setLicenseNumber(data.licenseNumber || ''); setCourtLevel(data.courtLevel || '');
+        setFullName(data.fullName || ''); setBarCouncil(current => data.barCouncil || current);
+        setLicenseNumber(current => data.licenseNumber || current); setCourtLevel(data.courtLevel || '');
         setEnrollmentDate(data.enrollmentDate || ''); setExpiryDate(data.expiryDate || '');
         setRelativeName(data.relativeName || '');
       }
@@ -50,7 +49,7 @@ export const PendingApprovalScreen = () => {
       snapshot => setHistory(snapshot.docs.map(event => ({ id: event.id, ...event.data() }))),
       error => console.error('Could not load verification history:', error)
     );
-    return () => { active = false; stop(); stopHistory(); };
+    return () => { stopIntent(); stop(); stopHistory(); };
   }, [user?.id]);
 
   const chooseFile = async () => {
@@ -65,6 +64,7 @@ export const PendingApprovalScreen = () => {
 
   const saveDraft = async () => {
     if (!user || saving) return;
+    if (licenseNumber && !/^[0-9]{1,100}$/.test(licenseNumber)) { Alert.alert('Check license number', 'Use digits only.'); return; }
     try {
       setSaving(true);
       await setDoc(doc(db, 'lawyer_verifications', user.id), {
@@ -81,6 +81,7 @@ export const PendingApprovalScreen = () => {
     if (!fullName.trim() || !barCouncil || !licenseNumber.trim() || !courtLevel || !declared) {
       Alert.alert('Complete your application', 'Enter the required details and accept the declaration.'); return;
     }
+    if (!/^[0-9]{1,100}$/.test(licenseNumber)) { Alert.alert('Check license number', 'Use digits only.'); return; }
     const validDate = (value: string) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value).toISOString().slice(0, 10) === value);
     try {
       if (!validDate(enrollmentDate) || !validDate(expiryDate) || (enrollmentDate && expiryDate && expiryDate < enrollmentDate)) {
@@ -155,7 +156,7 @@ export const PendingApprovalScreen = () => {
         <Text style={styles.heading}>Lawyer and license details</Text>
         {field('Full name as shown on license *', fullName, setFullName)}
         {select('Bar Council *', barCouncil, BAR_COUNCILS.map(c => ({ label: c, value: c })), setBarCouncil)}
-        {field('Enrollment or license number *', licenseNumber, setLicenseNumber)}
+        <View><Text style={styles.label}>Enrollment or license number *</Text><TextInput style={styles.input} accessibilityLabel="Enrollment or license number" value={licenseNumber} onChangeText={text => setLicenseNumber(text.replace(/[^0-9]/g, ''))} keyboardType="number-pad" maxLength={100} editable={!saving} /></View>
         {select('Court enrollment level *', courtLevel, [{ label: 'Lower court', value: 'lower_court' }, { label: 'High Court', value: 'high_court' }, { label: 'Supreme Court', value: 'supreme_court' }], setCourtLevel)}
         {field('Enrollment date (optional)', enrollmentDate, setEnrollmentDate, 'YYYY-MM-DD')}
         {field('License expiry date (optional)', expiryDate, setExpiryDate, 'YYYY-MM-DD')}

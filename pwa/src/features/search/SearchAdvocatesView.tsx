@@ -7,6 +7,7 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { PublicProfileModal } from '../shared/PublicProfileModal';
 import { searchService, SearchFilters } from '../../services/searchService';
 import { PublicLawyerProfile } from '../../types/models';
+import { useAuthStore } from '../../store/authStore';
 import { CITIES } from '../../constants/legalDomains';
 import {
   Search,
@@ -14,8 +15,6 @@ import {
   MapPin,
   ChevronRight,
   ShieldCheck,
-  Award,
-  Sparkles,
   SlidersHorizontal,
 } from 'lucide-react';
 
@@ -34,6 +33,7 @@ interface Props {
 }
 
 export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
+  const { user } = useAuthStore();
   const [searchInput, setSearchInput] = useState('');
   const [category, setCategory] = useState('All');
   const [city, setCity] = useState('All Cities');
@@ -101,8 +101,8 @@ export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
   );
 
   useEffect(() => {
-    fetchAdvocates(0, false);
-  }, [fetchAdvocates]);
+    if (user?.role !== 'lawyer') fetchAdvocates(0, false);
+  }, [fetchAdvocates, user?.role]);
 
   const handleLoadMore = () => {
     if (!isLoading && !isLoadingMore && hasMore) {
@@ -110,36 +110,20 @@ export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
     }
   };
 
+  if (user?.role === 'lawyer') return null;
+
   return (
-    <div className="flex flex-col gap-6 w-full max-w-7xl mx-auto">
-      {/* Top Search Hero Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 sm:p-8 flex flex-col gap-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-100">
-          <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1A365D] uppercase tracking-wider bg-blue-50 px-3 py-1 rounded-full mb-2">
-              <Award size={14} className="text-[#1A365D]" />
-              <span>Official Advocate Directory</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1A365D] tracking-tight">
-              Find Bar-Verified Advocates
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Connect directly with verified High Court &amp; District Court advocates across Pakistan.
-            </p>
-          </div>
+    <div className="w-full space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold text-[#1A365D] tracking-tight">Find a lawyer</h1>
+      </div>
 
-          <div className="inline-flex items-center gap-2 bg-emerald-50 text-emerald-800 border border-emerald-200 px-4 py-2 rounded-full text-xs font-bold shrink-0 self-start sm:self-auto shadow-2xs">
-            <ShieldCheck size={18} className="text-emerald-600" />
-            <span>100% Bar Council Verified</span>
-          </div>
-        </div>
-
-        {/* Search controls */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
           <div className="md:col-span-6">
             <Input
-              label="Search Advocate or Specialty"
-              placeholder="Search by advocate name, legal issue, or keyword..."
+              label="Name or legal issue"
+              placeholder="Search advocates..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               icon={<Search size={18} />}
@@ -147,16 +131,17 @@ export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
           </div>
 
           <div className="md:col-span-3">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-700 select-none block mb-1.5 flex items-center gap-1.5">
-              <MapPin size={13} className="text-slate-400" />
-              <span>City / Bar Jurisdiction</span>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin size={13} className="text-slate-400" /> City
+              </span>
             </label>
             <select
               value={city}
               onChange={(e) => setCity(e.target.value)}
               className="w-full h-11 bg-white border border-slate-200 hover:border-slate-300 rounded-xl px-3.5 text-slate-900 text-sm font-medium focus:bg-white focus:border-[#1A365D] focus:ring-3 focus:ring-[#1A365D]/10 transition-all outline-none shadow-xs"
             >
-              <option value="All Cities">All Pakistan Cities</option>
+              <option value="All Cities">All cities</option>
               {CITIES.map((c) => (
                 <option key={c} value={c}>
                   {c}
@@ -166,27 +151,25 @@ export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
           </div>
 
           <div className="md:col-span-3">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-700 select-none block mb-1.5 flex items-center gap-1.5">
-              <SlidersHorizontal size={13} className="text-slate-400" />
-              <span>Sort By</span>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              <span className="inline-flex items-center gap-1.5">
+                <SlidersHorizontal size={13} className="text-slate-400" /> Sort
+              </span>
             </label>
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
+              onChange={(e) => setSortBy(e.target.value as 'recommended' | 'rating')}
               className="w-full h-11 bg-white border border-slate-200 hover:border-slate-300 rounded-xl px-3.5 text-slate-900 text-sm font-medium focus:bg-white focus:border-[#1A365D] focus:ring-3 focus:ring-[#1A365D]/10 transition-all outline-none shadow-xs"
             >
-              <option value="recommended">Recommended &amp; Elite</option>
-              <option value="rating">Top Rated (Client Reviews)</option>
+              <option value="recommended">Recommended</option>
+              <option value="rating">Highest rated</option>
             </select>
           </div>
         </div>
 
-        {/* Practice Area Filter Pills */}
-        <div className="flex flex-col gap-2 pt-1">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-            Filter by Practice Area
-          </span>
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none flex-wrap sm:flex-nowrap">
+        <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4">
+          <span className="text-xs font-semibold text-slate-600">Practice area</span>
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
             {CATEGORIES.map((cat) => {
               const isSelected = category === cat;
               return (
@@ -194,10 +177,12 @@ export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
                   type="button"
                   key={cat}
                   onClick={() => setCategory(cat)}
-                  className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer ${isSelected
-                      ? 'bg-[#1A365D] text-white shadow-sm ring-1 ring-[#1A365D]'
-                      : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 hover:border-slate-300 shadow-2xs'
-                    }`}
+                  aria-pressed={isSelected}
+                  className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A365D] ${
+                    isSelected
+                      ? 'bg-[#1A365D] text-white'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
                   {cat}
                 </button>
@@ -207,29 +192,22 @@ export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
         </div>
       </div>
 
-      {/* Results Header Count */}
-      <div className="flex items-center justify-between px-1">
-        <div className="text-sm font-medium text-slate-600">
-          Showing <span className="font-bold text-slate-900">{totalCount}</span> verified advocates
-        </div>
-        <div className="text-xs text-slate-500 flex items-center gap-1.5">
-          <Sparkles size={14} className="text-[#C5A880]" />
-          <span>Verified against Provincial Bar Council records</span>
-        </div>
+      <div className="text-sm font-medium text-slate-600">
+        {totalCount} {totalCount === 1 ? 'lawyer' : 'lawyers'}
       </div>
 
       {/* Advocates Grid */}
       {isLoading ? (
-        <div className="flex justify-center items-center py-24 bg-white rounded-2xl border border-slate-200/90 shadow-sm">
-          <LoadingSpinner size="lg" label="Searching verified advocate roster..." />
+        <div className="flex justify-center items-center py-16 bg-white rounded-xl border border-slate-200">
+          <LoadingSpinner size="lg" label="Searching..." />
         </div>
       ) : advocates.length === 0 ? (
         <EmptyState
-          title="No Advocates Found"
-          description="Try broadening your search query, switching to 'All Cities', or clearing the practice area filter."
+          title="No lawyers found"
+          description="Adjust your search or filters."
           icon={<Search size={36} />}
           action={{
-            label: 'Reset All Filters',
+            label: 'Clear filters',
             onClick: () => {
               setSearchInput('');
               setCategory('All');
@@ -239,72 +217,50 @@ export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
           }}
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {advocates.map((advocate) => (
-            <div
+            <article
               key={advocate.id}
-              onClick={() => setSelectedLawyerId(advocate.id)}
-              className="bg-white rounded-2xl border border-slate-200/90 hover:border-slate-300 shadow-sm hover:shadow-md transition-all duration-200 p-6 flex flex-col justify-between cursor-pointer group relative overflow-hidden"
+              className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md sm:p-5"
             >
-              {/* Card top banner line */}
-              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#1A365D] via-[#2A4365] to-[#C5A880] opacity-80" />
-
               {advocate.isPremium && (
-                <div className="absolute top-4 right-4 bg-gradient-to-r from-amber-500 to-amber-600 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1">
-                  <Star size={10} className="fill-white" />
-                  <span>Elite Counsel</span>
+                <div className="mb-3 inline-flex w-fit items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                  <Star size={10} className="fill-amber-500 text-amber-500" />
+                  <span>Premium</span>
                 </div>
               )}
 
-              <div className="flex flex-col gap-4">
-                {/* Header info */}
-                <div className="flex items-start gap-4">
-                  <div className="relative shrink-0">
-                    <Avatar
-                      src={advocate.photoURL}
-                      name={advocate.displayName}
-                      size="lg"
-                    />
-                    <div className="absolute -bottom-1 -right-1 bg-emerald-500 text-white p-0.5 rounded-full border-2 border-white">
-                      <ShieldCheck size={12} />
-                    </div>
-                  </div>
+              <div className="flex flex-col gap-3">
+                <div className="flex items-start gap-3">
+                  <Avatar src={advocate.photoURL} name={advocate.displayName} size="lg" />
 
-                  <div className="flex-1 min-w-0 pr-6">
-                    <h3 className="font-bold text-lg text-slate-900 truncate group-hover:text-[#1A365D] transition-colors">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="truncate text-base font-semibold text-slate-900">
                       {advocate.displayName}
                     </h3>
 
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-1">
+                    <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
                       <MapPin size={13} className="text-slate-400 shrink-0" />
-                      <span className="font-medium text-slate-700">{advocate.city}</span>
+                      <span>{advocate.city}</span>
                     </div>
 
-                    <div className="flex items-center gap-2 mt-2">
-                      <div className="flex items-center gap-1 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-md">
-                        <Star size={12} className="fill-amber-500 text-amber-500" />
-                        <span>{advocate.rating > 0 ? advocate.rating.toFixed(1) : 'New'}</span>
-                        <span className="text-amber-700/60 font-normal">
-                          ({advocate.ratingCount})
-                        </span>
-                      </div>
+                    <div className="mt-2 inline-flex items-center gap-1 text-xs text-amber-700">
+                      <Star size={12} className="fill-amber-500 text-amber-500" />
+                      <span>{advocate.rating > 0 ? advocate.rating.toFixed(1) : 'New'}</span>
+                      <span className="text-slate-400">({advocate.ratingCount})</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Advocate Credentials Summary */}
-                <div className="text-xs text-slate-500 leading-relaxed bg-slate-50/80 p-3 rounded-xl border border-slate-100 min-h-[48px] flex items-center">
-                  <p className="line-clamp-2">
-                    {advocate.bio || `High Court advocate offering legal consultation and representation across ${advocate.city}.`}
-                  </p>
-                </div>
+                {advocate.bio && (
+                  <p className="line-clamp-2 text-xs leading-relaxed text-slate-500">{advocate.bio}</p>
+                )}
 
-                {/* Specialization Tags */}
-                <div className="flex flex-wrap gap-1.5 pt-1">
+                <div className="flex flex-wrap gap-1.5">
                   {advocate.specialization.slice(0, 3).map((spec) => (
                     <span
                       key={spec}
-                      className="bg-blue-50/80 text-[#1A365D] text-xs px-2.5 py-1 rounded-lg border border-blue-200/60 font-medium"
+                      className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700"
                     >
                       {spec}
                     </span>
@@ -317,23 +273,24 @@ export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
                 </div>
               </div>
 
-              {/* Bottom footer button */}
-              <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-full">
+              <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
                   <ShieldCheck size={13} />
-                  <span>Bar Verified</span>
+                  <span>Verified</span>
                 </span>
 
                 <Button
+                  type="button"
                   variant="primary"
                   size="sm"
-                  className="group-hover:bg-[#234574] transition-all"
+                  onClick={() => setSelectedLawyerId(advocate.id)}
+                  className="group-hover:bg-[#234574]"
                 >
-                  <span>View Profile &amp; Consult</span>
+                  <span>View profile</span>
                   <ChevronRight size={14} />
                 </Button>
               </div>
-            </div>
+            </article>
           ))}
         </div>
       )}
@@ -346,7 +303,7 @@ export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
             onClick={handleLoadMore}
             loading={isLoadingMore}
           >
-            Load More Advocates
+            Load more
           </Button>
         </div>
       )}

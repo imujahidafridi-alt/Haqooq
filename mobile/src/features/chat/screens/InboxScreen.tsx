@@ -12,6 +12,7 @@ import { Avatar } from '../../../components/ui/Avatar';
 const ChatListItem = ({ item, currentUser, navigation }: { item: ChatThread, currentUser: any, navigation: any }) => {
   let partnerId = item.participants?.find((p) => p !== currentUser?.id);
   const isDirect = item.id.startsWith('direct-');
+  const isProposal = item.type === 'proposal';
   
   const { data: partnerProfile } = useQuery({
     queryKey: ['userProfile', partnerId],
@@ -41,6 +42,7 @@ const ChatListItem = ({ item, currentUser, navigation }: { item: ChatThread, cur
     // If it's a case chat, show the other participant's name if we have it, else show "Case"
     badgeText = partnerProfile?.displayName ? partnerProfile.displayName.split(' ')[0] : 'Case';
   }
+  if (isProposal) badgeText = 'Proposal Q&A';
 
   let subtitle = item.lastMessage || 'No messages yet...';
   const unreadCount = currentUser?.id && item.unreadCount ? item.unreadCount[currentUser.id] : 0;

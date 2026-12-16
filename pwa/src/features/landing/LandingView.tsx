@@ -85,12 +85,12 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
     <div className="min-h-screen w-full bg-white text-slate-900">
       {/* ================= NAV ================= */}
       <header className="sticky top-0 z-50 border-b border-white/10 bg-[#0B1526]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
           <button
             type="button"
             aria-label="Haqooq.Online home"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A880] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526]"
+            className="shrink-0 cursor-pointer whitespace-nowrap rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A880] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526]"
           >
             <BrandMark />
           </button>
@@ -108,22 +108,22 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
             ))}
           </nav>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
             <button
               type="button"
               onClick={onLogin}
-              className="min-h-11 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-200 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A880] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526] cursor-pointer max-[380px]:px-2 max-[380px]:text-xs"
+              className="min-h-11 shrink-0 whitespace-nowrap rounded-xl px-2 py-2 text-xs font-semibold text-slate-200 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A880] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526] cursor-pointer sm:px-3.5 sm:text-sm"
             >
               Sign In
             </button>
             <button
               type="button"
               onClick={() => onRegister('client')}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#C5A880] px-3.5 py-2 text-sm font-bold text-[#0B1526] shadow-sm transition-all hover:bg-[#d4bb98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526] active:scale-[0.99] cursor-pointer max-[380px]:gap-1 max-[380px]:px-2.5 max-[380px]:text-xs"
+              className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[#C5A880] px-2 py-2 text-xs font-bold text-[#0B1526] shadow-sm transition-all hover:bg-[#d4bb98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526] active:scale-[0.99] cursor-pointer sm:gap-1.5 sm:px-3.5 sm:text-sm"
             >
-              <span className="max-[380px]:hidden">Get Started</span>
-              <span className="hidden max-[380px]:inline">Join</span>
-              <ArrowRight size={15} />
+              <span className="hidden min-[401px]:inline">Get Started</span>
+              <span className="inline min-[401px]:hidden">Join</span>
+              <ArrowRight size={15} className="shrink-0" />
             </button>
             <button
               ref={mobileMenuButtonRef}
@@ -132,7 +132,7 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
               aria-expanded={isMobileNavOpen}
               aria-controls={isMobileNavOpen ? 'landing-mobile-nav' : undefined}
               onClick={() => setIsMobileNavOpen((open) => !open)}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-white/15 text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A880] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526] lg:hidden"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A880] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526] lg:hidden"
             >
               {isMobileNavOpen ? <X size={19} aria-hidden="true" /> : <Menu size={19} aria-hidden="true" />}
             </button>

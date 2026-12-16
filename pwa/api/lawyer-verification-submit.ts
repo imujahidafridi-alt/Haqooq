@@ -4,7 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { getAdminApp, getAdminAuth, getAdminDb } from './_lib/firebaseAdmin.js';
 import { BAR_COUNCILS } from '../src/constants/barCouncils.js';
-import { isValidVerificationDate } from '../src/features/lawyer/verificationPolicy.js';
+import { isValidLicenseNumber, isValidVerificationDate } from '../src/features/lawyer/verificationPolicy.js';
 
 const ALLOWED_LEVELS = new Set(['lower_court', 'high_court', 'supreme_court']);
 const ALLOWED_COUNCILS = new Set<string>(BAR_COUNCILS);
@@ -71,9 +71,12 @@ export default async function handler(req: any, res: any) {
   };
   const documentPath = body.documentPath;
 
+  if (!isValidLicenseNumber(fields.licenseNumber)) {
+    return sendJson(res, 400, { error: 'Enter a license number containing digits only.' });
+  }
+
   if (!fields.fullName || fields.fullName.length > 150 ||
   !ALLOWED_COUNCILS.has(fields.barCouncil) ||
-      !fields.licenseNumber || fields.licenseNumber.length > 100 ||
       !ALLOWED_LEVELS.has(fields.courtLevel) ||
       fields.relativeName.length > 150 ||
       !isValidVerificationDate(fields.enrollmentDate) || !isValidVerificationDate(fields.expiryDate) ||

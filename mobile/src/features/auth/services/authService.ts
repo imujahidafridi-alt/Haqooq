@@ -81,7 +81,7 @@ export const recoverOrphanProfile = async (
   try {
     const existingSnap = await getDoc(userDocRef);
     if (existingSnap && existingSnap.exists()) {
-      safeDeleteDoc(intentDocRef);
+      if (existingSnap.data().role !== 'lawyer' || !['pending', 'rejected', 'more_info'].includes(existingSnap.data().status)) safeDeleteDoc(intentDocRef);
       return existingSnap.data() as UserProfile;
     }
   } catch (e) {

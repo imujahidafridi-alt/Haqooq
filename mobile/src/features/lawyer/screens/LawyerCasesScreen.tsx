@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TextInput, Alert, ActivityIndicator } from 'react-native';
-import { collection, query, where, onSnapshot, doc, updateDoc, arrayUnion, getDoc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, doc, getDoc } from 'firebase/firestore';
 import { db } from '../../../services/firebaseConfig';
-import { closeCase } from '../../client/services/caseService';
+import { updateCase } from '../../client/services/caseService';
 import { LegalCase } from '../../../types/models';
 import { useAuthStore } from '../../../store/authStore';
 import { Colors } from '../../../utils/Colors';
@@ -11,6 +11,7 @@ import { Button } from '../../../components/ui/Button';
 import { SkeletonCard } from '../../../components/ui/SkeletonCard';
 import { Avatar } from '../../../components/ui/Avatar';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { CaseResolutionActions } from '../../shared/components/CaseResolutionActions';
 
 interface Props {
   navigation: any;
@@ -52,7 +53,7 @@ export const LawyerCasesScreen: React.FC<Props> = ({ navigation }) => {
                // Fast pass memory cache check first to save DB reads limit
               try {
                 if (caseCopy.clientId) {
-                  const userDoc = await getDoc(doc(db, 'users', caseCopy.clientId));
+                  const userDoc = await getDoc(doc(db, 'public_profiles', caseCopy.clientId));
                   if (userDoc.exists()) {
                     const userData = userDoc.data();
                     caseCopy.clientName = userData.displayName || userData.name || userData.email || 'Anonymous Person';
@@ -73,28 +74,6 @@ export const LawyerCasesScreen: React.FC<Props> = ({ navigation }) => {
     return () => unsubscribe();
   }, [user]);
 
-  const handleCloseCase = (caseId: string) => {
-    Alert.alert(
-      "Resolve Case",
-      "Are you sure you want to mark this case as resolved? This removes it from your active queue.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { 
-          text: "Resolve Case", 
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await closeCase(caseId, 'Lawyer');
-              Alert.alert('Success', 'Case has been marked as resolved.');
-            } catch (e) {
-              Alert.alert('Error', 'Unable to resolve the case right now.');
-            }
-          }
-        }
-      ]
-    );
-  };
-
   const pushTimelineUpdate = async (caseId: string) => {
     if (!newEventTitle.trim()) {
       Alert.alert('Error', 'Update title is required.');
@@ -102,20 +81,10 @@ export const LawyerCasesScreen: React.FC<Props> = ({ navigation }) => {
     }
 
     try {
-      const newEvent = {
-        id: Date.now().toString(),
-        title: newEventTitle,
-        description: newEventDesc,
-        date: Date.now()
-      };
-
-      const caseRef = doc(db, 'cases', caseId);
-      await updateDoc(caseRef, {
-        timeline: arrayUnion(newEvent)
+      await updateCase(caseId, 'milestone', {
+        title: newEventTitle.trim(),
+        description: newEventDesc.trim(),
       });
-      
-      // Mock Push Notification logic here according to SRS
-      console.log(`[PUSH NOTIFICATION] Client notified: Case timeline updated with event "${newEvent.title}"`);
       
       setNewEventTitle('');
       setNewEventDesc('');
@@ -199,22 +168,20 @@ export const LawyerCasesScreen: React.FC<Props> = ({ navigation }) => {
                 onPress={() => navigation.navigate('SharedChat', { 
                   screen: 'ChatRoom', 
                   params: { 
-                    chatId: item.id, 
+                    chatId: item.chatId || item.id,
                     caseId: item.id, 
                     chatTitle: item.title || 'Case Discussion' 
                   } 
                 })}
                 style={{ width: 48, minWidth: 48, height: 48, paddingHorizontal: 0, marginRight: 8, flexShrink: 0 }}
               />
-              <Button 
-                icon="checkmark-circle-outline" 
-                onPress={() => handleCloseCase(item.id)}
-                style={{ width: 48, minWidth: 48, height: 48, paddingHorizontal: 0, backgroundColor: Colors.error, borderColor: Colors.error, flexShrink: 0 }}
-              />
             </View>
           </View>
         )
       ) : null}
+      {item.status === 'active' && activeCaseId !== item.id && (
+        <CaseResolutionActions legalCase={item} currentUserId={user?.id || ''} />
+      )}
     </View>
   );
 

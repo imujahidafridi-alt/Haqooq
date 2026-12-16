@@ -23,11 +23,13 @@ var __importStar = (this && this.__importStar) || function (mod) {
     return result;
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteUserAccount = exports.reconcileAlgoliaIndex = exports.onReviewCreated = exports.acceptCaseProposal = exports.submitProposal = exports.onCaseUpdate = exports.onCaseStateChangeAudit = exports.onUserUpdate = void 0;
+exports.deleteUserAccount = exports.reconcileAlgoliaIndex = exports.onReviewCreated = exports.acceptCaseProposal = exports.submitProposal = exports.onCaseUpdate = exports.retryCancelledProposalReconciliation = exports.deliverCaseResponseReminders = exports.onCaseStateChangeAudit = exports.backfillPublicProfileProjections = exports.onUserUpdate = void 0;
 const functions = __importStar(require("firebase-functions"));
 const admin = __importStar(require("firebase-admin"));
 // Use named import for algoliasearch v5 compatibility
 const algoliasearch_1 = require("algoliasearch");
+const caseMaintenance_1 = require("./caseMaintenance");
+const publicProfiles_1 = require("./publicProfiles");
 admin.initializeApp();
 // Initialize Algolia (Configure via firebase functions:config:set or environment variables in production)
 const ALGOLIA_ID = process.env.ALGOLIA_APP_ID || 'MOCK_APP_ID';
@@ -40,8 +42,9 @@ const client = (0, algoliasearch_1.algoliasearch)(ALGOLIA_ID, ALGOLIA_ADMIN_KEY)
  */
 exports.onUserUpdate = functions.firestore.document('users/{userId}')
     .onWrite(async (change, context) => {
-    const after = change.after.exists ? change.after.data() : null;
+    const after = change.after.exists ? change.after.data() ?? null : null;
     const userId = context.params.userId;
+    await (0, publicProfiles_1.syncPublicProfile)(userId, after);
     // Delete or unverified scenario: purge immediately from search index
     if (!after || after.role !== 'lawyer' || after.status !== 'verified') {
         try {
@@ -79,6 +82,13 @@ exports.onUserUpdate = functions.firestore.document('users/{userId}')
         console.error(`[Algolia Error] Failed to index advocate ${userId}:`, e);
     }
 });
+exports.backfillPublicProfileProjections = functions.runWith({ timeoutSeconds: 300 })
+    .pubsub.schedule('every 15 minutes')
+    .timeZone('UTC')
+    .onRun(async () => {
+    await (0, publicProfiles_1.backfillPublicProfiles)();
+    return null;
+});
 /**
  * 3. Immutable Backend Audit Logging
  * Securely logs every critical state change (e.g. Case Open -> Active) using an append-only structure.
@@ -96,9 +106,24 @@ exports.onCaseStateChangeAudit = functions.firestore.document('cases/{caseId}')
             newState: afterStats.status,
             timestamp: admin.firestore.FieldValue.serverTimestamp(),
             // Since it's a backend trigger we infer the actor based on state logic
-            actorId: afterStats.status === 'closed' ? afterStats.assignedLawyerId : afterStats.clientId,
+            actorId: afterStats.statusChangedBy || afterStats.restoredBy ||
+                (afterStats.status === 'closed' ? afterStats.assignedLawyerId : afterStats.clientId),
         });
     }
+});
+exports.deliverCaseResponseReminders = functions.runWith({ timeoutSeconds: 300 })
+    .pubsub.schedule('every 30 minutes')
+    .timeZone('UTC')
+    .onRun(async () => {
+    await (0, caseMaintenance_1.processCaseDeadlineReminders)();
+    return null;
+});
+exports.retryCancelledProposalReconciliation = functions.runWith({ timeoutSeconds: 300 })
+    .pubsub.schedule('every 15 minutes')
+    .timeZone('UTC')
+    .onRun(async () => {
+    await (0, caseMaintenance_1.processCancelledProposalReconciliations)();
+    return null;
 });
 /**
  * 4. Push Notification Triggers (Timeline Update)
@@ -240,7 +265,7 @@ exports.acceptCaseProposal = functions.https.onCall(async (data, context) => {
         }
         if (matter.get('acceptedProposalId') === proposalId)
             return { accepted: true };
-        if (matter.get('status') !== 'open' || proposal.get('status') !== 'pending') {
+        if (!['open', 'paused'].includes(matter.get('status')) || proposal.get('status') !== 'pending') {
             throw new functions.https.HttpsError('failed-precondition', 'This case or proposal is no longer open.');
         }
         const lawyerId = proposal.get('lawyerId');
@@ -255,7 +280,7 @@ exports.acceptCaseProposal = functions.https.onCall(async (data, context) => {
         const now = Date.now();
         const timestamp = admin.firestore.FieldValue.serverTimestamp();
         tx.update(caseRef, {
-            status: 'active', assignedLawyerId: lawyerId, acceptedProposalId: proposalId,
+            status: 'active', statusChangedBy: uid, assignedLawyerId: lawyerId, acceptedProposalId: proposalId,
             timeline: admin.firestore.FieldValue.arrayUnion({
                 id: String(now), date: now, title: 'Lawyer Assigned', description: 'The client accepted a proposal.'
             })

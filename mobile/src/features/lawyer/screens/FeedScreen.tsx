@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { 
   View, 
   StyleSheet, 
@@ -12,7 +12,8 @@ import {
   Keyboard, 
   TouchableWithoutFeedback, 
   TouchableOpacity,
-  ScrollView 
+  ScrollView,
+  TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Card } from '../../../components/ui/Card';
@@ -25,8 +26,9 @@ import { ReportModal } from '../../shared/components/ReportModal';
 import { LegalCase } from '../../../types/models';
 import { useAuthStore } from '../../../store/authStore';
 import { Colors } from '../../../utils/Colors';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { isVerifiedLawyer } from '../../../utils/userUtils';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { 
   SUPPORT_CONFIG, 
   contactSupportViaPhone, 
@@ -70,6 +72,9 @@ export const FeedScreen = () => {
   const [cases, setCases] = useState<LegalCase[]>([]);
   const [biddedCaseIds, setBiddedCaseIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [feedCursor, setFeedCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [search, setSearch] = useState('');
 
   // Proposal Modal state
   const [isModalVisible, setModalVisible] = useState(false);
@@ -86,25 +91,50 @@ export const FeedScreen = () => {
   const [isReportModalVisible, setReportModalVisible] = useState(false);
   const [caseToReport, setCaseToReport] = useState<LegalCase | null>(null);
 
-  const fetchCases = async () => {
+  const fetchCases = useCallback(async () => {
     setLoading(true);
     try {
-      const [data, bids] = await Promise.all([
+      const [page, bids] = await Promise.all([
         getOpenCases(),
         user ? getLawyerBiddedCaseIds(user.id) : Promise.resolve([])
       ]);
-      setCases(data);
+      setCases(page.items);
+      setFeedCursor(page.nextCursor);
       setBiddedCaseIds(new Set(bids));
     } catch {
       Alert.alert('Case feed unavailable', 'Check your connection and refresh the feed.');
     } finally {
       setLoading(false);
     }
+  }, [user]);
+
+  useFocusEffect(useCallback(() => {
+    void fetchCases();
+  }, [fetchCases]));
+
+  const loadMoreCases = async () => {
+    if (!feedCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await getOpenCases(50, feedCursor);
+      setCases((current) => [...current, ...page.items]);
+      setFeedCursor(page.nextCursor);
+    } catch (error) {
+      Alert.alert('Case feed unavailable', error instanceof Error ? error.message : 'Check your connection and try again.');
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
-  useEffect(() => {
-    fetchCases();
-  }, []);
+  const filteredCases = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return cases;
+    return cases.filter((item) =>
+      `${item.title} ${item.description} ${item.category} ${item.city || ''} ${item.jurisdictionCity || ''}`
+        .toLowerCase()
+        .includes(term)
+    );
+  }, [cases, search]);
 
   const openBidModal = (caseItem: LegalCase) => {
     if (user?.status === 'suspended') {
@@ -318,11 +348,23 @@ export const FeedScreen = () => {
         <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 50 }} />
       ) : (
         <FlatList
-          data={cases}
+          data={filteredCases}
           keyExtractor={(item) => item.id}
           renderItem={renderCase}
           refreshing={loading}
           onRefresh={fetchCases}
+          onEndReached={() => void loadMoreCases()}
+          onEndReachedThreshold={0.4}
+          ListHeaderComponent={
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search title, location, or practice area"
+              placeholderTextColor={Colors.textSecondary}
+              style={styles.searchInput}
+            />
+          }
+          ListFooterComponent={loadingMore ? <Text style={styles.loadingMore}>Loading more cases…</Text> : null}
           contentContainerStyle={{ paddingBottom: 24, paddingTop: 6 }}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
@@ -490,6 +532,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     backgroundColor: Colors.background,
   },
+  searchInput: { backgroundColor: Colors.surface, borderRadius: 10, borderWidth: 1, borderColor: Colors.border, paddingHorizontal: 12, paddingVertical: 10, color: Colors.text, marginHorizontal: 2, marginTop: 8, marginBottom: 14 },
+  loadingMore: { color: Colors.textSecondary, textAlign: 'center', padding: 16 },
   card: {
     marginBottom: 12,
     padding: 14,

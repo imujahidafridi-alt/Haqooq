@@ -13,7 +13,6 @@ import {
   CheckCircle2, 
   Clock, 
   Building2, 
-  Scale, 
   Coins, 
   Briefcase 
 } from 'lucide-react';
@@ -54,7 +53,6 @@ export const PostCaseView: React.FC<Props> = ({ onSuccess }) => {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
-  const [publishedCaseId, setPublishedCaseId] = useState<string | null>(null);
 
   // Restore draft on mount
   useEffect(() => {
@@ -136,7 +134,7 @@ export const PostCaseView: React.FC<Props> = ({ onSuccess }) => {
 
     setIsSubmitting(true);
     try {
-      const id = await postCaseToMarketplace({
+      await postCaseToMarketplace({
         title,
         description,
         category,
@@ -148,7 +146,6 @@ export const PostCaseView: React.FC<Props> = ({ onSuccess }) => {
         budgetAmount: parsedBudget,
       });
 
-      setPublishedCaseId(id);
       localStorage.removeItem(draftKey);
       setSuccessModalOpen(true);
     } catch (err: any) {
@@ -188,56 +185,42 @@ export const PostCaseView: React.FC<Props> = ({ onSuccess }) => {
   }
 
   return (
-    <div className="py-6 sm:py-8 max-w-4xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="space-y-1.5 pb-3 border-b border-slate-200">
-        <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1A365D] uppercase tracking-wider bg-blue-50 px-3 py-1 rounded-full">
-          <Scale size={14} />
-          <span>Bar-Verified Marketplace</span>
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1A365D] tracking-tight">
-          Post a Legal Matter
-        </h1>
-        <p className="text-sm text-slate-500">
-          Describe your legal issue. High Court and District Court advocates across Pakistan will review and submit transparent bids.
-        </p>
+    <div className="w-full space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold text-[#1A365D] tracking-tight">Post a legal matter</h1>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Card 1: Core Details */}
-        <Card className="border border-slate-200 shadow-xs p-6 space-y-5">
+      <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
+        <Card className="space-y-5">
           <h3 className="text-base sm:text-lg font-bold text-[#1A365D] flex items-center gap-2">
             <Briefcase size={20} className="text-[#C5A880]" />
-            <span>1. Matter Description</span>
+            <span>Matter details</span>
           </h3>
 
           <div className="space-y-4">
             <Input
-              label="Matter Title / Subject (10–100 characters)"
-              placeholder="e.g. Property boundary encroachment & title transfer dispute"
+              label="Matter title"
+              placeholder="Summarize your legal matter"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              helperText={`Min 10 characters (${title.trim().length}/100)`}
+              helperText={`${title.trim().length}/100 characters (minimum 10)`}
               required
             />
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-slate-700">
-                  Detailed Statement of Facts (Min 25 characters)
-                </label>
+                <label className="text-xs font-semibold text-slate-700">Matter details</label>
               </div>
 
               <textarea
                 rows={5}
-                placeholder="Provide essential details: timeline of events, opposing parties, previous court filings (if any), and your desired relief..."
+                placeholder="Summarize the key facts and the outcome you are seeking."
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50/50 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#1A365D]/20 focus:border-[#1A365D] placeholder:text-slate-400 resize-y transition-all leading-relaxed"
                 required
               />
-              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span>Draft is auto-saved to your browser storage as you type.</span>
+              <div className="flex justify-end text-[11px] text-slate-400">
                 <span className={description.trim().length < 25 ? 'text-amber-600 font-medium' : 'text-emerald-600 font-medium'}>
                   {description.trim().length}/2500 characters (min 25)
                 </span>
@@ -247,7 +230,7 @@ export const PostCaseView: React.FC<Props> = ({ onSuccess }) => {
             {/* Category Chips */}
             <div className="space-y-2">
               <label className="text-xs font-semibold text-slate-700 block">
-                Legal Practice Area
+                Practice area
               </label>
               <div className="flex flex-wrap gap-2">
                 {CANONICAL_PRACTICE_AREAS.map((cat) => {
@@ -272,17 +255,16 @@ export const PostCaseView: React.FC<Props> = ({ onSuccess }) => {
           </div>
         </Card>
 
-        {/* Card 2: Jurisdiction & Forum */}
-        <Card className="border border-slate-200 shadow-xs p-6 space-y-5">
+        <Card className="space-y-5">
           <h3 className="text-base sm:text-lg font-bold text-[#1A365D] flex items-center gap-2">
             <Building2 size={20} className="text-[#C5A880]" />
-            <span>2. Jurisdiction & Forum</span>
+            <span>Jurisdiction</span>
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700">
-                Your Client City
+                Your city
               </label>
               <select
                 value={city}
@@ -297,7 +279,7 @@ export const PostCaseView: React.FC<Props> = ({ onSuccess }) => {
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700">
-                Court Jurisdiction City
+                Court city
               </label>
               <select
                 value={jurisdictionCity}
@@ -342,17 +324,16 @@ export const PostCaseView: React.FC<Props> = ({ onSuccess }) => {
           </div>
         </Card>
 
-        {/* Card 3: Urgency & Budget */}
-        <Card className="border border-slate-200 shadow-xs p-6 space-y-5">
+        <Card className="space-y-5">
           <h3 className="text-base sm:text-lg font-bold text-[#1A365D] flex items-center gap-2">
             <Coins size={20} className="text-[#C5A880]" />
-            <span>3. Urgency & Budget</span>
+            <span>Urgency &amp; budget</span>
           </h3>
 
           {/* Urgency */}
           <div className="space-y-2">
             <label className="text-xs font-semibold text-slate-700 block">
-              Urgency & Expected Response Time
+              Urgency
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {URGENCY_OPTIONS.map((u) => {
@@ -449,29 +430,25 @@ export const PostCaseView: React.FC<Props> = ({ onSuccess }) => {
             icon={<Send size={18} />}
             className="w-full sm:w-auto px-8"
           >
-            Publish Case to Marketplace
+            Publish matter
           </Button>
         </div>
       </form>
 
       {/* Success Modal */}
-      <Modal isOpen={successModalOpen} onClose={handleFinish} title="Matter Successfully Published">
+      <Modal isOpen={successModalOpen} onClose={handleFinish} title="Matter posted">
         <div className="text-center py-4 space-y-4">
           <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 inline-flex items-center justify-center">
             <CheckCircle2 size={32} />
           </div>
           <div>
-            <h3 className="text-xl font-bold text-slate-900">
-              Your Legal Case is Live!
-            </h3>
-            <p className="text-sm text-slate-600 mt-2 max-w-md mx-auto leading-relaxed">
-              Verified advocates in <strong className="text-slate-900">{jurisdictionCity}</strong> specializing in <strong className="text-slate-900">{category}</strong> have been notified. You can review incoming proposals under "My Cases".
-            </p>
+            <h3 className="text-lg font-semibold text-slate-900">Your matter is live</h3>
+            <p className="mt-1 text-sm text-slate-500">Proposals will appear in My Legal Matters.</p>
           </div>
 
           <div className="pt-2">
             <Button variant="primary" size="lg" fullWidth onClick={handleFinish}>
-              View in My Cases
+              View matters
             </Button>
           </div>
         </div>

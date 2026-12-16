@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Alert, Modal, TextInput } from 'react-native';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '../../../services/firebaseConfig';
-import { closeCase } from '../services/caseService';
+import { updateCase } from '../services/caseService';
 import { LegalCase } from '../../../types/models';
 import { useAuthStore } from '../../../store/authStore';
 import { Colors } from '../../../utils/Colors';
@@ -12,6 +12,7 @@ import { SkeletonCard } from '../../../components/ui/SkeletonCard';
 import { RateLawyerModal } from '../components/RateLawyerModal';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Avatar } from '../../../components/ui/Avatar';
+import { CaseResolutionActions } from '../../shared/components/CaseResolutionActions';
 
 interface Props {
   navigation: any;
@@ -23,6 +24,12 @@ export const ActiveCasesScreen: React.FC<Props> = ({ navigation }) => {
   const [loading, setLoading] = useState(true);
   const [ratingCaseId, setRatingCaseId] = useState<string | null>(null);
   const [ratingLawyerId, setRatingLawyerId] = useState<string | null>(null);
+  const [editingCase, setEditingCase] = useState<LegalCase | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editCategory, setEditCategory] = useState('');
+  const [editCity, setEditCity] = useState('');
+  const [savingCase, setSavingCase] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -48,26 +55,65 @@ export const ActiveCasesScreen: React.FC<Props> = ({ navigation }) => {
     return () => unsubscribe();
   }, [user]);
 
-  const handleCloseCase = (caseId: string) => {
-    Alert.alert(
-      "Close Case",
-      "Are you sure you want to resolve and clear this case? This action cannot be undone.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { 
-          text: "Close Case", 
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await closeCase(caseId, 'Client');
-              Alert.alert('Success', 'Your case has been completely resolved and closed.');
-            } catch (e) {
-              Alert.alert('Error', 'Unable to close the case right now.');
-            }
-          }
-        }
-      ]
-    );
+  const handleListingAction = (item: LegalCase, action: 'pause' | 'resume' | 'cancel') => {
+    if (action === 'cancel') {
+      Alert.alert(
+        'Cancel listing?',
+        'Pending proposals will be closed and this listing cannot be reopened.',
+        [
+          { text: 'Keep listing', style: 'cancel' },
+          {
+            text: 'Cancel listing',
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                await updateCase(item.id, action);
+                Alert.alert('Listing cancelled', 'Existing proposals are now closed.');
+              } catch (error) {
+                Alert.alert('Could not update listing', error instanceof Error ? error.message : 'Please try again.');
+              }
+            },
+          },
+        ]
+      );
+      return;
+    }
+    void updateCase(item.id, action)
+      .then(() => Alert.alert('Listing updated', action === 'pause' ? 'No new proposals can be submitted while paused.' : 'The listing is open for proposals again.'))
+      .catch((error) => Alert.alert('Could not update listing', error instanceof Error ? error.message : 'Please try again.'));
+  };
+
+  const openEditCase = (item: LegalCase) => {
+    setEditingCase(item);
+    setEditTitle(item.title);
+    setEditDescription(item.description);
+    setEditCategory(item.category);
+    setEditCity(item.jurisdictionCity || item.city || '');
+  };
+
+  const saveCaseEdit = async () => {
+    if (!editingCase) return;
+    if (editTitle.trim().length < 10 || editTitle.trim().length > 100 ||
+      editDescription.trim().length < 25 || editDescription.trim().length > 2500 ||
+      !editCategory.trim() || !editCity.trim()) {
+      Alert.alert('Check listing details', 'Use a title of 10–100 characters, a description of 25–2,500 characters, and enter a practice area and city.');
+      return;
+    }
+    setSavingCase(true);
+    try {
+      await updateCase(editingCase.id, 'edit', {
+        title: editTitle.trim(),
+        description: editDescription.trim(),
+        category: editCategory.trim(),
+        city: editCity.trim(),
+      });
+      setEditingCase(null);
+      Alert.alert('Listing updated', 'Your case details have been saved.');
+    } catch (error) {
+      Alert.alert('Could not update listing', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setSavingCase(false);
+    }
   };
 
   const renderTimeline = (c: LegalCase) => {
@@ -92,7 +138,7 @@ export const ActiveCasesScreen: React.FC<Props> = ({ navigation }) => {
     <View style={styles.card}>
       <View style={styles.cardHeader}>
         <Text style={styles.cardTitle}>{item.title}</Text>
-        <View style={[styles.statusBadge, item.status === 'active' ? styles.statusActive : styles.statusOpen]}>
+        <View style={[styles.statusBadge, item.status === 'active' ? styles.statusActive : item.status === 'open' ? styles.statusOpen : styles.statusOther]}>
           <Text style={styles.statusText}>{item.status.toUpperCase()}</Text>
         </View>
       </View>
@@ -105,41 +151,57 @@ export const ActiveCasesScreen: React.FC<Props> = ({ navigation }) => {
         </View>
       )}
 
+      {item.status !== 'open' && item.status !== 'paused' && (
+        <View style={styles.cardFooter}>
+          <Button
+            title="Proposal history"
+            variant="outline"
+            onPress={() => navigation.navigate('Proposals', { caseId: item.id, caseTitle: item.title })}
+          />
+        </View>
+      )}
+
       <Text style={styles.sectionHeader}>Case Timeline</Text>
       {renderTimeline(item)}
 
-      {item.status === 'open' && (
+      {(item.status === 'open' || item.status === 'paused') && (
         <View style={styles.cardFooter}>
           <Button 
-            title="View Proposals" 
-            onPress={() => navigation.navigate('Proposals', { caseId: item.id })}
+            title={typeof item.pendingProposalCount === 'number' ? `View Proposals (${item.pendingProposalCount})` : 'View Proposals'}
+            onPress={() => navigation.navigate('Proposals', { caseId: item.id, caseTitle: item.title })}
             variant="primary"
           />
+          <View style={styles.listingActions}>
+            <Button title="Edit" variant="outline" onPress={() => openEditCase(item)} style={{ flex: 1 }} />
+            <Button
+              title={item.status === 'open' ? 'Pause' : 'Resume'}
+              variant="outline"
+              onPress={() => handleListingAction(item, item.status === 'open' ? 'pause' : 'resume')}
+              style={{ flex: 1 }}
+            />
+            <Button title="Cancel" variant="outline" onPress={() => handleListingAction(item, 'cancel')} style={{ flex: 1 }} />
+          </View>
         </View>
       )}
 
       {item.status === 'active' && item.assignedLawyerId && (
         <View style={styles.cardFooter}>
-          <View style={{ flexDirection: 'row', width: '100%', alignItems: 'center' }}>
+          <View style={{ width: '100%' }}>
             <Button 
               title="Chat Lawyer" 
               icon="chatbubble-ellipses-outline"
               onPress={() => navigation.navigate('SharedChat', { 
                 screen: 'ChatRoom', 
                 params: { 
-                  chatId: item.id, 
+                  chatId: item.chatId || item.id,
                   caseId: item.id, 
                   chatTitle: item.title || 'Case Discussion' 
                 } 
               })}
               variant="outline"
-              style={{ flex: 1, marginRight: 8, height: 48, paddingHorizontal: 12 }}
+              style={{ width: '100%', height: 48, paddingHorizontal: 12 }}
             />
-            <Button 
-              icon="checkmark-circle-outline" 
-              onPress={() => handleCloseCase(item.id)}
-              style={{ width: 48, minWidth: 48, height: 48, paddingHorizontal: 0, backgroundColor: Colors.error, borderColor: Colors.error, flexShrink: 0 }}
-            />
+            <CaseResolutionActions legalCase={item} currentUserId={user?.id || ''} />
           </View>
         </View>
       )}
@@ -174,6 +236,21 @@ export const ActiveCasesScreen: React.FC<Props> = ({ navigation }) => {
           onSuccess={() => { setRatingCaseId(null); setRatingLawyerId(null); }}
         />
       )}
+      <Modal visible={editingCase !== null} transparent animationType="slide" onRequestClose={() => setEditingCase(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.editModal}>
+            <Text style={styles.editHeading}>Edit case listing</Text>
+            <TextInput value={editTitle} onChangeText={setEditTitle} maxLength={100} placeholder="Title" style={styles.editInput} />
+            <TextInput value={editDescription} onChangeText={setEditDescription} multiline maxLength={2500} placeholder="Description" style={[styles.editInput, styles.editDescription]} />
+            <TextInput value={editCategory} onChangeText={setEditCategory} maxLength={100} placeholder="Practice area" style={styles.editInput} />
+            <TextInput value={editCity} onChangeText={setEditCity} maxLength={100} placeholder="City" style={styles.editInput} />
+            <View style={styles.editActions}>
+              <Button title="Cancel" variant="outline" onPress={() => setEditingCase(null)} style={{ flex: 1 }} />
+              <Button title="Save changes" onPress={() => void saveCaseEdit()} disabled={savingCase} style={{ flex: 1 }} />
+            </View>
+          </View>
+        </View>
+      </Modal>
       <FlatList
         data={cases}
         keyExtractor={item => item.id}
@@ -215,6 +292,7 @@ const styles = StyleSheet.create({
   statusBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 },
   statusOpen: { backgroundColor: '#E0F2F1' },
   statusActive: { backgroundColor: '#E3F2FD' },
+  statusOther: { backgroundColor: '#F1F5F9' },
   statusText: { fontSize: 10, fontWeight: 'bold', color: Colors.primary },
   categoryText: { fontSize: 14, color: Colors.textSecondary, marginBottom: 16 },
   sectionHeader: { fontSize: 16, fontWeight: '600', color: Colors.text, marginBottom: 12 },
@@ -227,6 +305,13 @@ const styles = StyleSheet.create({
   timelineDate: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
   timelineDesc: { fontSize: 13, color: Colors.text, marginTop: 4 },
   cardFooter: { marginTop: 16, borderTopWidth: 1, borderTopColor: Colors.border, paddingTop: 16 },
+  listingActions: { flexDirection: 'row', gap: 6, marginTop: 8 },
+  modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
+  editModal: { backgroundColor: Colors.surface, padding: 20, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  editHeading: { color: Colors.text, fontSize: 18, fontWeight: '800', marginBottom: 14 },
+  editInput: { borderWidth: 1, borderColor: Colors.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, color: Colors.text, marginBottom: 10 },
+  editDescription: { minHeight: 100, textAlignVertical: 'top' },
+  editActions: { flexDirection: 'row', gap: 8, marginTop: 4 },
   emptyContainer: { alignItems: 'center', marginTop: 40 },
   skeletonContainer: { flex: 1, padding: 16 }
 });

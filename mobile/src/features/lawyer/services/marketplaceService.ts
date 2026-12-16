@@ -1,4 +1,4 @@
-import { collection, query, where, getDocs, addDoc, orderBy, getDoc, doc, limit } from 'firebase/firestore';
+import { collection, query, where, getDocs, addDoc, orderBy, getDoc, doc, limit, startAfter, QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../../../services/firebaseConfig';
 import { LegalCase } from '../../../types/models';
@@ -111,13 +111,25 @@ const submitProposalFn = httpsCallable<
 /**
  * Fetches cases currently open in the marketplace (paginated / limited).
  */
-export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> => {
+export interface OpenCasePage {
+  items: LegalCase[];
+  nextCursor: QueryDocumentSnapshot<DocumentData> | null;
+}
+
+export const getOpenCases = async (
+  pageSize: number = 50,
+  cursor?: QueryDocumentSnapshot<DocumentData> | null
+): Promise<OpenCasePage> => {
   try {
-    const q = query(
-      collection(db, 'cases'),
+    const constraints = [
       where('status', '==', 'open'),
       orderBy('createdAt', 'desc'),
-      limit(pageSize)
+      ...(cursor ? [startAfter(cursor)] : []),
+      limit(pageSize),
+    ];
+    const q = query(
+      collection(db, 'cases'),
+      ...constraints
     );
 
     const querySnapshot = await getDocs(q);
@@ -129,7 +141,7 @@ export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> 
       // Dynamic Backfill logic for old cases missing a name
       if (!data.clientName || data.clientName === 'Unknown Client') {
         try {
-          const userDoc = await getDoc(doc(db, 'users', data.clientId));
+          const userDoc = await getDoc(doc(db, 'public_profiles', data.clientId));
           if (userDoc.exists()) {
             const userData = userDoc.data();
             data.clientName = userData.displayName || userData.name || userData.email || 'Anonymous Client';
@@ -142,7 +154,12 @@ export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> 
       cases.push({ ...data, id: document.id });
     }
 
-    return cases;
+    return {
+      items: cases,
+      nextCursor: querySnapshot.size === pageSize
+        ? querySnapshot.docs[querySnapshot.docs.length - 1]
+        : null,
+    };
   } catch (error) {
     throw error;
   }
@@ -228,7 +245,9 @@ export const getLawyerBiddedCaseIds = async (lawyerId: string): Promise<string[]
       where('lawyerId', '==', lawyerId)
     );
     const snapshot = await getDocs(q);
-    return snapshot.docs.map(doc => doc.data().caseId as string);
+    return snapshot.docs
+      .filter(document => document.get('status') !== 'withdrawn')
+      .map(document => document.get('caseId') as string);
   } catch (error) {
     throw error;
   }

@@ -97,10 +97,23 @@ export interface PublicLawyerProfile {
 
 export type CaseStatus = 
   | 'open'          // Canonical active marketplace status (UI: "Receiving proposals")
-  | 'under_review'  // Client actively evaluating received bids
+  | 'paused'
   | 'active'        // Lawyer proposal accepted & matter engaged
   | 'closed'        // Resolved or completed
   | 'cancelled';    // Withdrawn by client
+
+export interface CaseResolution {
+  status: 'pending' | 'disputed' | 'confirmed' | 'withdrawn' | 'admin_resolved' | 'admin_returned';
+  requestedBy: string;
+  requestedAt: number;
+  reason: string;
+  respondedBy?: string;
+  respondedAt?: number;
+  disputeReason?: string;
+  decisionBy?: string;
+  decisionAt?: number;
+  decisionReason?: string;
+}
 
 export type UrgencyLevel = 'urgent' | 'standard' | 'flexible';
 export type CourtLevel = 'district' | 'high_court' | 'supreme_court' | 'tribunal' | 'other';
@@ -111,6 +124,7 @@ export interface LegalCase {
   clientId: string;
   clientName: string; // Derived / compatibility field
   assignedLawyerId?: string;
+  chatId?: string;
   title: string;
   description: string;
   category: string;
@@ -132,9 +146,12 @@ export interface LegalCase {
 
   status: CaseStatus;
   hasBeenRated?: boolean;
+  resolution?: CaseResolution;
   timeline: TimelineEvent[];
   createdAt: number;
   updatedAt?: number;
+  proposalCount?: number;
+  pendingProposalCount?: number;
 }
 
 export interface TimelineEvent {
@@ -150,13 +167,37 @@ export interface CaseProposal {
   lawyerId: string;
   bidAmount: number;
   message: string;
-  status: 'pending' | 'accepted' | 'rejected';
+  status: 'pending' | 'accepted' | 'rejected' | 'withdrawn';
+  lawyerSummary?: {
+    id: string;
+    displayName: string;
+    photoURL?: string | null;
+    city?: string;
+    specialization?: string[];
+    rating?: number;
+    ratingCount?: number;
+    isPremium?: boolean;
+    bio?: string;
+    professionalExperience?: string;
+    education?: string;
+    languages?: string[];
+    courtLevels?: CourtLevel[];
+    consultationModes?: string[];
+    status?: string;
+  } | null;
+  attempt?: number;
+  updatedAt?: number;
   createdAt: number;
+  revisionCount?: number;
+  revisionHistory?: Array<{ bidAmount: number; message: string; updatedAt: number }>;
 }
 
 export interface ChatThread {
   id: string;
   caseId?: string;
+  proposalId?: string;
+  type?: 'direct' | 'proposal' | 'case';
+  status?: 'negotiating' | 'active' | 'archived';
   participants: string[];
   lastMessage: string;
   updatedAt: number;

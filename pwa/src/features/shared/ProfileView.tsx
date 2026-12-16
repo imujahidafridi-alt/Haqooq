@@ -265,10 +265,9 @@ export const ProfileView: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-6 w-full">
-      {/* Top Hero Profile Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 sm:p-8 flex flex-col gap-6">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-6">
+    <div className="flex w-full flex-col gap-5">
+      <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:gap-6 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
           {/* Avatar with Camera badge */}
           <div className="relative self-start shrink-0">
             <Avatar
@@ -316,7 +315,7 @@ export const ProfileView: React.FC = () => {
 
             <div className="flex items-center gap-1 text-xs text-slate-400 mt-1 font-medium">
               <MapPin size={13} />
-              <span>{user?.city || (isLawyer ? 'Add your practice city' : 'Add your city')}</span>
+              <span>{user?.city || 'City not set'}</span>
             </div>
             {isLawyer && user?.status === 'verified' && (
               <Button
@@ -334,7 +333,7 @@ export const ProfileView: React.FC = () => {
         </div>
 
         {/* Quick Stats Strip */}
-        <div className={`grid grid-cols-2 ${isLawyer ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4 bg-slate-50 border border-slate-200/70 rounded-xl p-4`}>
+        <div className={`grid grid-cols-2 ${isLawyer ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:gap-4 sm:p-4`}>
           {isLawyer ? (
             <>
               <div>
@@ -386,20 +385,13 @@ export const ProfileView: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Content 2-Column Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Form Column (2 cols) */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          <Card className="flex flex-col gap-6">
+          <Card className="flex flex-col gap-4">
             <div>
               <h2 className="text-lg font-bold text-slate-900">
                 {isLawyer ? 'Professional Profile' : 'Personal Profile'}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {isLawyer
-                  ? 'Manage your public practice details. Your phone number stays private.'
-                  : 'Manage your account details and preferred case location.'}
-              </p>
             </div>
 
             <form onSubmit={handleSaveProfile} className="flex flex-col gap-5">
@@ -585,9 +577,6 @@ export const ProfileView: React.FC = () => {
                     </div>
                   </div>
 
-                  <p className="text-xs leading-relaxed text-slate-500">
-                    These profile details are provided by you. The Bar Council badge only confirms credential review.
-                  </p>
                 </div>
               )}
 
@@ -600,18 +589,13 @@ export const ProfileView: React.FC = () => {
           </Card>
         </div>
 
-        {/* Right Help & Security Column (1 col) */}
-        <div className="flex flex-col gap-6">
-          {/* Help & Support Card */}
+        <div className="flex flex-col gap-4">
           <Card className="flex flex-col gap-4">
             <div>
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <HelpCircle size={18} className="text-[#1A365D]" />
-                <span>Legal Support &amp; Helpline</span>
+                <span>Support</span>
               </h3>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                Need help with payments, verification, or case proceedings? Our team is available 9 AM – 6 PM PKT.
-              </p>
             </div>
 
             <div className="flex flex-col gap-2.5">
@@ -621,7 +605,7 @@ export const ProfileView: React.FC = () => {
               >
                 <Phone size={16} className="text-[#1A365D] shrink-0" />
                 <div>
-                  <div className="text-[11px] text-slate-400 font-medium uppercase">Official Helpline</div>
+                  <div className="text-[11px] text-slate-400 font-medium uppercase">Phone</div>
                   <div>{SUPPORT_CONFIG.phone}</div>
                 </div>
               </a>
@@ -634,8 +618,8 @@ export const ProfileView: React.FC = () => {
               >
                 <MessageSquare size={16} className="text-emerald-600 shrink-0" />
                 <div>
-                  <div className="text-[11px] text-emerald-600 font-medium uppercase">WhatsApp Direct Support</div>
-                  <div>Instant consultation assistance</div>
+                  <div className="text-[11px] text-emerald-600 font-medium uppercase">WhatsApp</div>
+                  <div>{SUPPORT_CONFIG.whatsappNumber}</div>
                 </div>
               </a>
 
@@ -645,22 +629,18 @@ export const ProfileView: React.FC = () => {
               >
                 <Mail size={16} className="text-[#1A365D] shrink-0" />
                 <div>
-                  <div className="text-[11px] text-slate-400 font-medium uppercase">Email Inquiries</div>
+                  <div className="text-[11px] text-slate-400 font-medium uppercase">Email</div>
                   <div className="truncate">{SUPPORT_CONFIG.email}</div>
                 </div>
               </a>
             </div>
           </Card>
 
-          {/* Account Security & Danger Zone Card */}
           <Card className="flex flex-col gap-4">
             <div>
               <h3 className="text-base font-bold text-slate-900">
                 Account Actions
               </h3>
-              <p className="text-xs text-slate-500 mt-1">
-                Manage your session or permanently request account deletion.
-              </p>
             </div>
 
             <div className="flex flex-col gap-2.5">

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { getLicenseSubmissionError, isValidVerificationDate } from './verificationPolicy';
+import { getLicenseSubmissionError, isValidLicenseNumber, isValidVerificationDate } from './verificationPolicy';
+
+describe('isValidLicenseNumber', () => {
+  it('accepts digits and preserves leading zeroes', () => {
+    expect(isValidLicenseNumber('001234')).toBe(true);
+  });
+  it('rejects empty, non-numeric, and overlong values', () => {
+    for (const value of ['', '123A', '123-4', ' 123', '1'.repeat(101)]) expect(isValidLicenseNumber(value)).toBe(false);
+  });
+});
 
 describe('getLicenseSubmissionError', () => {
   it('requires a new license file after rejection, even if one is already on record', () => {

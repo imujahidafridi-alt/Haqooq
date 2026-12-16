@@ -17,6 +17,7 @@ import { PostCaseView } from './features/client/PostCaseView';
 // Lawyer Views
 import { CaseFeedView } from './features/lawyer/CaseFeedView';
 import { LawyerCasesView } from './features/lawyer/LawyerCasesView';
+import { MyProposalsView } from './features/lawyer/MyProposalsView';
 import { ProServicesView } from './features/lawyer/ProServicesView';
 import { PendingApprovalView } from './features/lawyer/PendingApprovalView';
 
@@ -35,11 +36,10 @@ import { UserProfile, LawyerProfile, UserRole } from './types/models';
 
 export const App: React.FC = () => {
   const { user, setUser, isLoading, setLoading } = useAuthStore();
-  const { activeTab, setActiveTab } = useUIStore();
+  const { activeTab, setActiveTab, openChat, closeChat } = useUIStore();
 
   const [authMode, setAuthMode] = useState<'landing' | 'login' | 'register'>('landing');
   const [registerRole, setRegisterRole] = useState<UserRole>('client');
-  const [activeChatContext, setActiveChatContext] = useState<{ id: string; title: string } | null>(null);
   const hasResolvedInitialAuth = useRef(false);
 
   // Synchronize Firebase Auth state
@@ -48,7 +48,7 @@ export const App: React.FC = () => {
     const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
       stopProfile?.();
       stopProfile = undefined;
-      setActiveChatContext(null);
+      closeChat();
       if (firebaseUser) {
         const cachedUser = useAuthStore.getState().user;
         if (!hasResolvedInitialAuth.current || cachedUser?.id !== firebaseUser.uid) {
@@ -88,14 +88,14 @@ export const App: React.FC = () => {
       stopProfile?.();
       unsubscribeAuth();
     };
-  }, [setUser, setLoading]);
+  }, [setUser, setLoading, closeChat]);
 
   // Path Protection & Role Guard: Ensure activeTab is strictly authorized for the current user role
   useEffect(() => {
     if (!user) return;
 
     if (user.role === 'lawyer') {
-      const lawyerAllowedTabs = ['feed', 'my_cases', 'pro', 'search', 'inbox', 'profile'];
+      const lawyerAllowedTabs = ['feed', 'my_proposals', 'my_cases', 'pro', 'inbox', 'profile'];
       if (!lawyerAllowedTabs.includes(activeTab)) {
         setActiveTab('feed');
       }
@@ -114,8 +114,7 @@ export const App: React.FC = () => {
 
   // Handle starting a chat from advocate directory or proposals
   const handleStartChat = (chatId: string, chatTitle: string) => {
-    setActiveChatContext({ id: chatId, title: chatTitle });
-    setActiveTab('inbox');
+    openChat(chatId, chatTitle);
   };
 
   // Loading state
@@ -201,17 +200,12 @@ export const App: React.FC = () => {
           return <CaseFeedView />;
         case 'my_cases':
           return <LawyerCasesView />;
+        case 'my_proposals':
+          return <MyProposalsView />;
         case 'pro':
           return <ProServicesView />;
-        case 'search':
-          return <SearchAdvocatesView onStartChat={handleStartChat} />;
         case 'inbox':
-          return (
-            <InboxView
-              initialChatId={activeChatContext?.id}
-              initialChatTitle={activeChatContext?.title}
-            />
-          );
+          return <InboxView />;
         case 'profile':
           return <ProfileView />;
         default:
@@ -230,12 +224,7 @@ export const App: React.FC = () => {
         case 'search':
           return <SearchAdvocatesView onStartChat={handleStartChat} />;
         case 'inbox':
-          return (
-            <InboxView
-              initialChatId={activeChatContext?.id}
-              initialChatTitle={activeChatContext?.title}
-            />
-          );
+          return <InboxView />;
         case 'profile':
           return <ProfileView />;
         default:

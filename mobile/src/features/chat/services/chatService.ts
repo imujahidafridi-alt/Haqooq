@@ -1,6 +1,13 @@
 import { runTransaction, collection, query, orderBy, onSnapshot, doc, updateDoc, serverTimestamp, limit, startAfter, where, getDocs, increment, getDoc } from 'firebase/firestore';
 import { db } from '../../../services/firebaseConfig';
-import { ChatThread, UserProfile, LegalCase } from '../../../types/models';
+import { ChatThread, LegalCase } from '../../../types/models';
+
+export interface ChatParticipantProfile {
+  id: string;
+  role: 'client' | 'lawyer';
+  displayName?: string;
+  photoURL?: string | null;
+}
 
 export interface ChatMessage {
   id?: string;
@@ -13,11 +20,11 @@ export interface ChatMessage {
 /**
  * Get profile data to display the correct name and avatar in the list
  */
-export const getUserProfile = async (userId: string): Promise<UserProfile | null> => {
+export const getUserProfile = async (userId: string): Promise<ChatParticipantProfile | null> => {
   if (!userId) return null;
   try {
-    const d = await getDoc(doc(db, 'users', userId));
-    return d.exists() ? d.data() as UserProfile : null;
+    const d = await getDoc(doc(db, 'public_profiles', userId));
+    return d.exists() ? ({ id: d.id, ...d.data() } as ChatParticipantProfile) : null;
   } catch (error) {
     return null;
   }
@@ -50,6 +57,14 @@ export const getInboxChats = async (userId: string): Promise<ChatThread[]> => {
     console.error("Error fetching inbox:", error);
     return [];
   }
+};
+
+export const listenToChatThread = (chatId: string, callback: (thread: ChatThread | null) => void) => {
+  return onSnapshot(doc(db, 'chats', chatId), (snapshot) => {
+    callback(snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } as ChatThread : null);
+  }, (error) => {
+    console.warn('Realtime chat thread listener failed:', error);
+  });
 };
 
 /**

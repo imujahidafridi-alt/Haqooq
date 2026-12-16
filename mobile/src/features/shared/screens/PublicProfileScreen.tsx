@@ -24,6 +24,7 @@ export const PublicProfileScreen = () => {
   const route = useRoute<any>();
   const navigation = useNavigation<any>();
   const userId = route.params?.userId;
+  const proposalContext = route.params?.proposalContext === true;
   const { user: currentUser } = useAuthStore();
   
   const [profile, setProfile] = useState<any | null>(null);
@@ -43,7 +44,8 @@ export const PublicProfileScreen = () => {
 
     const fetchProfile = async () => {
       try {
-        const userDoc = await getDoc(doc(db, 'users', userId));
+        const source = userId === currentUser?.id ? 'users' : 'public_profiles';
+        const userDoc = await getDoc(doc(db, source, userId));
         if (userDoc.exists()) {
           const data = userDoc.data();
           
@@ -145,7 +147,7 @@ export const PublicProfileScreen = () => {
 
     try {
       // Real-time liveness check: confirm advocate is still verified in Firestore
-      const freshCheck = await getDoc(doc(db, 'users', profile.id));
+      const freshCheck = await getDoc(doc(db, 'public_profiles', profile.id));
       if (!freshCheck.exists() || freshCheck.data()?.status !== 'verified') {
         Alert.alert(
           'Advocate Unavailable',
@@ -391,7 +393,7 @@ export const PublicProfileScreen = () => {
       </ScrollView>
 
       {/* Sticky Bottom Action Bar for Consultation */}
-      {isLawyer && isVerifiedLawyer(profile) && currentUser?.id !== profile.id && (
+      {isLawyer && isVerifiedLawyer(profile) && currentUser?.id !== profile.id && !proposalContext && (
         <View style={styles.bottomBar}>
           <Button
             title="Start Direct Consultation"

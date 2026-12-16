@@ -8,6 +8,7 @@ import { ProposalSubmitModal } from './ProposalSubmitModal';
 import { ReportModal } from '../shared/ReportModal';
 import { getOpenCases, getLawyerBiddedCaseIds } from '../../services/marketplaceService';
 import { LegalCase } from '../../types/models';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { CANONICAL_PRACTICE_AREAS, CITIES } from '../../constants/legalDomains';
 import {
   Compass,
@@ -107,6 +108,8 @@ export const CaseFeedView: React.FC = () => {
   const [cases, setCases] = useState<LegalCase[]>([]);
   const [biddedIds, setBiddedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [feedCursor, setFeedCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -127,11 +130,12 @@ export const CaseFeedView: React.FC = () => {
   const loadFeed = async () => {
     setLoading(true);
     try {
-      const [openCases, bids] = await Promise.all([
+      const [page, bids] = await Promise.all([
         getOpenCases(50),
         user ? getLawyerBiddedCaseIds(user.id) : Promise.resolve([]),
       ]);
-      setCases(openCases);
+      setCases(page.items);
+      setFeedCursor(page.nextCursor);
       setBiddedIds(new Set(bids));
     } catch (e) {
       addToast('Could not load the case list.', 'error');
@@ -143,6 +147,20 @@ export const CaseFeedView: React.FC = () => {
   useEffect(() => {
     loadFeed();
   }, [user]);
+
+  const loadMoreFeed = async () => {
+    if (!feedCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await getOpenCases(50, feedCursor);
+      setCases((current) => [...current, ...page.items]);
+      setFeedCursor(page.nextCursor);
+    } catch (error) {
+      addToast(error instanceof Error ? error.message : 'Could not load more cases.', 'error');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -213,7 +231,7 @@ export const CaseFeedView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="w-full space-y-5">
       {/* Verification notice */}
       {!isVerified && (
         <div className="bg-amber-50 border border-amber-200/90 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
@@ -222,12 +240,9 @@ export const CaseFeedView: React.FC = () => {
               <AlertCircle size={22} />
             </div>
             <div>
-              <div className="font-bold text-amber-900 text-sm sm:text-base">
-                Your account is still being verified
-              </div>
-              <div className="text-xs sm:text-sm text-amber-700 mt-0.5">
-                You can browse cases now. Sending proposals unlocks once your
-                verification is complete.
+              <div className="font-semibold text-amber-900 text-sm">Verification pending</div>
+              <div className="text-xs text-amber-700 mt-0.5">
+                You can browse cases; proposals unlock after approval.
               </div>
             </div>
           </div>
@@ -242,22 +257,12 @@ export const CaseFeedView: React.FC = () => {
         </div>
       )}
 
-      {/* Page heading */}
       <div>
-        <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#8C6D3B] uppercase tracking-wider">
-          <Compass size={14} />
-          <span>Case Marketplace</span>
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1A365D] tracking-tight mt-1">
-          Open Cases
-        </h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Browse new client matters and send your proposal.
-        </p>
+        <h1 className="text-2xl font-bold text-[#1A365D] tracking-tight">Case Feed</h1>
       </div>
 
       {/* Sticky toolbar */}
-      <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-[#F8FAFC]/95 backdrop-blur-md border-b border-slate-200/80">
+      <div className="sticky top-0 z-20 border-b border-slate-200/80 bg-[#F8FAFC]/95 py-3 backdrop-blur-md">
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
             <Search
@@ -268,7 +273,7 @@ export const CaseFeedView: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search cases by title or detail"
+              placeholder="Search cases"
               aria-label="Search cases"
               className="w-full h-10 pl-10 pr-9 bg-white border border-slate-200 hover:border-slate-300 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1A365D] focus:ring-2 focus:ring-[#1A365D]/10 outline-none transition-all"
             />
@@ -378,7 +383,7 @@ export const CaseFeedView: React.FC = () => {
         <EmptyState
           icon={<Compass size={36} />}
           title="No cases match your search"
-          description="Try a different city or practice area, or clear the filters to see every open case."
+          description="Adjust your search or filters."
           action={
             <Button variant="outline" onClick={resetFilters}>
               Clear filters
@@ -455,9 +460,7 @@ export const CaseFeedView: React.FC = () => {
                     </div>
 
                     {/* Description */}
-                    <p className="text-sm text-slate-600 line-clamp-2 leading-relaxed">
-                      {description || 'The client has not added more details yet.'}
-                    </p>
+                    {description && <p className="text-sm text-slate-600 line-clamp-2 leading-relaxed">{description}</p>}
 
                     {/* Budget + details */}
                     <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-100 px-3.5 py-2.5">
@@ -483,9 +486,6 @@ export const CaseFeedView: React.FC = () => {
                   {/* Footer */}
                   <div className="px-5 py-4 border-t border-slate-100 flex items-center justify-between gap-3">
                     <button type="button" onClick={() => setReportCase(item)} className="text-xs font-medium text-slate-500 hover:text-rose-700">Report case</button>
-                    <span className="text-[11px] font-medium text-slate-400">
-                      {hasBidded ? 'You have sent a proposal' : '1 credit to send'}
-                    </span>
                     {hasBidded ? (
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                         <Check size={15} />
@@ -507,17 +507,21 @@ export const CaseFeedView: React.FC = () => {
             })}
           </div>
 
-          {filteredCases.length > visibleCount && (
+          {(filteredCases.length > visibleCount || feedCursor) && (
             <div className="flex flex-col items-center gap-2 pt-2">
               <span className="text-xs text-slate-400">
-                Showing {visibleCount} of {filteredCases.length}
+                Showing {Math.min(visibleCount, filteredCases.length)} of {filteredCases.length}
+                {feedCursor ? ' loaded' : ''}
               </span>
-              <Button
-                variant="outline"
-                onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
-              >
-                Show more cases
-              </Button>
+              {filteredCases.length > visibleCount ? (
+                <Button variant="outline" onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}>
+                  Show more
+                </Button>
+              ) : (
+                <Button variant="outline" loading={loadingMore} onClick={loadMoreFeed}>
+                  Load more cases
+                </Button>
+              )}
             </div>
           )}
         </>

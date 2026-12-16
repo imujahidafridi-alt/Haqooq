@@ -70,7 +70,7 @@ export const searchAdvocatesPaginated = async (
 
   // Query strictly verified lawyers
   const q = query(
-    collection(db, 'users'),
+    collection(db, 'public_profiles'),
     where('role', '==', 'lawyer'),
     where('status', '==', 'verified')
   );

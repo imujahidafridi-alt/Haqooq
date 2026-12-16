@@ -77,7 +77,7 @@ To support monetization, the application implements a manual Peer-to-Peer (P2P) 
     * *Professional Pack:* 100 Credits for PKR 1,000 (Lifetime validity, featured search placement).
     * *Elite Pack:* 200 Credits for PKR 1,800 (Lifetime validity, highlighted profile, dedicated support).
 * **Interactive Easypaisa P2P Checkout:** 
-    * Displays instructions to transfer the package amount via Easypaisa to the designated account title (Mujahid Afridi) and number (03139330041).
+    * Displays instructions to transfer the package amount via Easypaisa to the designated account title (Mujahid Afridi) and number (03369993032).
     * Forms capture transaction proof: Sender Account Title, Sender Easypaisa Number, Transaction ID / Reference Number, Transaction Date & Time, and an optional image upload of the payment receipt (stored in Firebase Storage under `receipts/`).
     * Real-time duplicate validation checks against Firestore to reject pre-existing Transaction IDs.
     * Submissions enter a `pending` state in the `credit_purchases` collection.

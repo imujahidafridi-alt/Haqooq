@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
       configureServer(server) {
         server.middlewares.use(async (req, res, next) => {
           const path = req.url?.split('?')[0];
-          if (path !== '/api/blob-token' && path !== '/api/blob-read' && path !== '/api/lawyer-verification-submit' && path !== '/api/submit-proposal' && path !== '/api/accept-proposal' && path !== '/api/submit-credit-purchase' && path !== '/api/submit-rating' && path !== '/api/delete-account' && path !== '/api/submit-report' && path !== '/api/update-case') return next();
+          if (path !== '/api/blob-token' && path !== '/api/blob-read' && path !== '/api/lawyer-verification-submit' && path !== '/api/submit-proposal' && path !== '/api/accept-proposal' && path !== '/api/submit-credit-purchase' && path !== '/api/submit-rating' && path !== '/api/delete-account' && path !== '/api/submit-report' && path !== '/api/update-case' && path !== '/api/case-proposals' && path !== '/api/my-proposals' && path !== '/api/update-proposal') return next();
           try {
             let body = '';
             for await (const chunk of req) {
@@ -25,7 +25,11 @@ export default defineConfig(({ mode }) => {
               if (body.length > 65536) { res.statusCode = 413; res.end(); return; }
             }
             const handler = (await server.ssrLoadModule(`/api/${path.slice('/api/'.length)}.ts`)).default;
-            const request = Object.assign(req, { body: body ? JSON.parse(body) : {} });
+            const requestUrl = new URL(req.url || '/', 'http://localhost');
+            const request = Object.assign(req, {
+              body: body ? JSON.parse(body) : {},
+              query: Object.fromEntries(requestUrl.searchParams.entries()),
+            });
             const response = Object.assign(res, {
               status(code: number) { res.statusCode = code; return this; },
               json(data: unknown) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(data)); return this; }

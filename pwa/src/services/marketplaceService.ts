@@ -7,6 +7,9 @@ import {
   getDoc,
   doc,
   limit,
+  startAfter,
+  QueryDocumentSnapshot,
+  DocumentData,
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { LegalCase } from '../types/models';
@@ -52,12 +55,24 @@ export const formatProposalError = (error: any): Error => {
   return new Error(message || 'Could not send your proposal. Please try again.');
 };
 
-export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> => {
-  const q = query(
-    collection(db, 'cases'),
+export interface OpenCasePage {
+  items: LegalCase[];
+  nextCursor: QueryDocumentSnapshot<DocumentData> | null;
+}
+
+export const getOpenCases = async (
+  pageSize: number = 50,
+  cursor?: QueryDocumentSnapshot<DocumentData> | null
+): Promise<OpenCasePage> => {
+  const constraints = [
     where('status', '==', 'open'),
     orderBy('createdAt', 'desc'),
-    limit(pageSize)
+    ...(cursor ? [startAfter(cursor)] : []),
+    limit(pageSize),
+  ];
+  const q = query(
+    collection(db, 'cases'),
+    ...constraints
   );
 
   const querySnapshot = await getDocs(q);
@@ -69,10 +84,10 @@ export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> 
     // Backfill anonymous/missing names
     if (!data.clientName || data.clientName === 'Unknown Client') {
       try {
-        const userDoc = await getDoc(doc(db, 'users', data.clientId));
+        const userDoc = await getDoc(doc(db, 'public_profiles', data.clientId));
         if (userDoc.exists()) {
           const u = userDoc.data();
-          data.clientName = u.displayName || u.email || 'Client';
+          data.clientName = u.displayName || 'Client';
         }
       } catch (e) {}
     }
@@ -80,14 +95,21 @@ export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> 
     cases.push({ ...data, id: document.id });
   }
 
-  return cases;
+  return {
+    items: cases,
+    nextCursor: querySnapshot.size === pageSize
+      ? querySnapshot.docs[querySnapshot.docs.length - 1]
+      : null,
+  };
 };
 
 export const getLawyerBiddedCaseIds = async (lawyerId: string): Promise<string[]> => {
   try {
     const q = query(collection(db, 'proposals'), where('lawyerId', '==', lawyerId));
     const snap = await getDocs(q);
-    return snap.docs.map(d => d.data().caseId);
+    return snap.docs
+      .filter((document) => document.get('status') !== 'withdrawn')
+      .map(document => document.get('caseId'));
   } catch (e) {
     return [];
   }

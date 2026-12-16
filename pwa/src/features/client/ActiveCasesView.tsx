@@ -1,14 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useAuthStore } from '../../store/authStore';
 import { useUiStore } from '../../store/uiStore';
-import { Card } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
 import { EmptyState } from '../../components/common/EmptyState';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ProposalsModal } from './ProposalsModal';
 import { RateLawyerModal } from './RateLawyerModal';
-import { closeCase } from '../../services/caseService';
+import { updateCase } from '../../services/caseService';
+import { Modal } from '../../components/common/Modal';
+import { CaseResolutionControls } from '../shared/CaseResolutionControls';
 import { LegalCase } from '../../types/models';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
@@ -18,10 +19,16 @@ import {
   CheckCircle, 
   Star, 
   Clock, 
-  PlusCircle, 
   Calendar,
-  AlertTriangle 
+  MoreHorizontal,
+  Pause,
+  Play,
+  Pencil,
+  XCircle,
 } from 'lucide-react';
+
+type CaseFilter = 'all' | 'open' | 'active' | 'closed';
+type ConfirmedCaseAction = { item: LegalCase; action: 'cancel' } | null;
 
 interface Props {
   onPostNewCase?: () => void;
@@ -33,11 +40,19 @@ export const ActiveCasesView: React.FC<Props> = ({ onPostNewCase }) => {
 
   const [cases, setCases] = useState<LegalCase[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<'all' | 'open' | 'active' | 'closed'>('all');
+  const [filter, setFilter] = useState<CaseFilter>('all');
 
   // Modal states
   const [selectedCaseForProposals, setSelectedCaseForProposals] = useState<LegalCase | null>(null);
   const [selectedCaseForRating, setSelectedCaseForRating] = useState<LegalCase | null>(null);
+  const [editingCase, setEditingCase] = useState<LegalCase | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editCategory, setEditCategory] = useState('');
+  const [editCity, setEditCity] = useState('');
+  const [savingCase, setSavingCase] = useState(false);
+  const [mutatingCaseId, setMutatingCaseId] = useState<string | null>(null);
+  const [confirmedAction, setConfirmedAction] = useState<ConfirmedCaseAction>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -64,21 +79,69 @@ export const ActiveCasesView: React.FC<Props> = ({ onPostNewCase }) => {
     return () => unsubscribe();
   }, [user]);
 
-  const handleCloseCase = async (caseId: string) => {
-    if (!window.confirm('Are you sure you want to mark this legal matter as resolved and closed?')) {
+  const handleListingAction = async (item: LegalCase, action: 'pause' | 'resume' | 'cancel') => {
+    if (action === 'cancel') {
+      setConfirmedAction({ item, action });
       return;
     }
-
+    setMutatingCaseId(item.id);
     try {
-      await closeCase(caseId, 'Client');
-      addToast('Case has been officially marked as resolved.', 'success');
-    } catch (e: any) {
-      addToast(e?.message || 'Failed to close case.', 'error');
+      await updateCase(item.id, action);
+      addToast(action === 'pause' ? 'Listing paused.' : 'Listing reopened.', 'success');
+    } catch (error) {
+      addToast(error instanceof Error ? error.message : 'Could not update this listing.', 'error');
+    } finally {
+      setMutatingCaseId(null);
+    }
+  };
+
+  const confirmCaseAction = async () => {
+    if (!confirmedAction) return;
+    const { item, action } = confirmedAction;
+    setMutatingCaseId(item.id);
+    try {
+      await updateCase(item.id, action);
+      addToast('Listing cancelled. Existing proposals are now closed.', 'success');
+      setConfirmedAction(null);
+    } catch (error) {
+      addToast(error instanceof Error ? error.message : 'Could not update this matter.', 'error');
+    } finally {
+      setMutatingCaseId(null);
+    }
+  };
+
+  const openEditCase = (item: LegalCase) => {
+    setEditingCase(item);
+    setEditTitle(item.title);
+    setEditDescription(item.description);
+    setEditCategory(item.category);
+    setEditCity(item.jurisdictionCity || item.city || '');
+  };
+
+  const saveCaseEdit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editingCase) return;
+    setSavingCase(true);
+    try {
+      await updateCase(editingCase.id, 'edit', {
+        title: editTitle.trim(),
+        description: editDescription.trim(),
+        category: editCategory.trim(),
+        city: editCity.trim(),
+      });
+      setEditingCase(null);
+      addToast('Listing details updated.', 'success');
+    } catch (error) {
+      addToast(error instanceof Error ? error.message : 'Could not update the listing.', 'error');
+    } finally {
+      setSavingCase(false);
     }
   };
 
   const filteredCases = cases.filter((c) => {
     if (filter === 'all') return true;
+    if (filter === 'open') return c.status === 'open' || c.status === 'paused';
+    if (filter === 'closed') return c.status === 'closed' || c.status === 'cancelled';
     return c.status === filter;
   });
 
@@ -113,53 +176,41 @@ export const ActiveCasesView: React.FC<Props> = ({ onPostNewCase }) => {
   }
 
   return (
-    <div className="py-6 sm:py-8 space-y-6">
-      {/* View Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1A365D] tracking-tight">
-            My Legal Matters
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Monitor matter progress, evaluate advocate proposals, and collaborate under privilege.
-          </p>
-        </div>
-
-        <Button
-          variant="primary"
-          onClick={() => (onPostNewCase ? onPostNewCase() : setActiveTab('post'))}
-          icon={<PlusCircle size={18} />}
-          className="self-start sm:self-auto"
-        >
-          Post New Legal Case
-        </Button>
+    <div className="py-5 sm:py-7 space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-[#1A365D] tracking-tight">My Legal Matters</h1>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+      <div className="flex items-center gap-2 overflow-x-auto border-b border-slate-200 scrollbar-none">
         {[
-          { id: 'all', label: 'All Matters', count: cases.length },
-          { id: 'open', label: 'Receiving Proposals', count: cases.filter((c) => c.status === 'open').length },
-          { id: 'active', label: 'In Progress', count: cases.filter((c) => c.status === 'active').length },
-          { id: 'closed', label: 'Resolved / Closed', count: cases.filter((c) => c.status === 'closed').length },
+          { id: 'all', label: 'All', count: cases.length },
+          {
+            id: 'open',
+            label: 'Open',
+            count: cases.filter((item) => item.status === 'open' || item.status === 'paused').length,
+          },
+          { id: 'active', label: 'In progress', count: cases.filter((item) => item.status === 'active').length },
+          {
+            id: 'closed',
+            label: 'Closed',
+            count: cases.filter((item) => item.status === 'closed' || item.status === 'cancelled').length,
+          },
         ].map((tab) => {
           const isActive = filter === tab.id;
           return (
             <button
               key={tab.id}
-              onClick={() => setFilter(tab.id as any)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-medium transition-all shrink-0 cursor-pointer ${
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => setFilter(tab.id as CaseFilter)}
+              className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A365D] ${
                 isActive
-                  ? 'bg-[#1A365D] text-white shadow-sm'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                  ? 'border-[#1A365D] text-[#1A365D]'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
               <span>{tab.label}</span>
-              <span
-                className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
-                  isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-                }`}
-              >
+              <span className={`rounded-full px-2 py-0.5 text-xs ${isActive ? 'bg-blue-50 text-[#1A365D]' : 'bg-slate-100 text-slate-600'}`}>
                 {tab.count}
               </span>
             </button>
@@ -167,158 +218,170 @@ export const ActiveCasesView: React.FC<Props> = ({ onPostNewCase }) => {
         })}
       </div>
 
-      {/* Cases List */}
       {loading ? (
         <div className="py-16 text-center">
-          <LoadingSpinner label="Synchronizing legal matters..." />
+          <LoadingSpinner label="Loading matters..." />
         </div>
       ) : filteredCases.length === 0 ? (
         <EmptyState
           icon={<Briefcase size={36} />}
-          title={filter === 'all' ? 'No Cases Posted Yet' : `No ${filter} cases found`}
-          description={
-            filter === 'all'
-              ? 'Post your first legal matter to receive competitive proposals from verified advocates.'
-              : undefined
-          }
-          action={
-            filter === 'all' ? (
-              <Button
-                variant="primary"
-                onClick={() => (onPostNewCase ? onPostNewCase() : setActiveTab('post'))}
-                icon={<PlusCircle size={16} />}
-              >
-                Post Legal Case Now
-              </Button>
-            ) : undefined
-          }
+          title={filter === 'all' ? 'No matters yet' : `No ${filter === 'active' ? 'in-progress' : filter} matters`}
+          description={filter === 'all' ? 'Your posted matters will appear here.' : undefined}
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="space-y-2">
           {filteredCases.map((item) => {
             const isOpen = item.status === 'open';
+            const isPaused = item.status === 'paused';
             const isActive = item.status === 'active';
             const isClosed = item.status === 'closed';
+            const canManageListing = isOpen || isPaused;
+            const isMutating = mutatingCaseId === item.id;
+            const statusLabel = isOpen ? 'Open' : isPaused ? 'Paused' : isActive ? 'In progress' : item.status === 'cancelled' ? 'Cancelled' : 'Resolved';
 
             return (
-              <Card
+              <article
                 key={item.id}
-                hoverable
-                className="flex flex-col justify-between h-full border border-slate-200 shadow-xs hover:shadow-md transition-all"
+                className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md sm:grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_auto_auto]"
               >
-                <div className="space-y-3">
-                  {/* Status header */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#1A365D] uppercase tracking-wider bg-blue-50/80 px-2.5 py-1 rounded-md">
-                      {item.category}
-                    </span>
-                    <Badge
-                      variant={isOpen ? 'warning' : isActive ? 'success' : 'neutral'}
-                      size="sm"
-                    >
-                      {isOpen ? 'Proposals Open' : isActive ? 'Advocate Engaged' : 'Resolved'}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="truncate text-base font-semibold text-slate-900">{item.title}</h2>
+                    <Badge variant={isOpen ? 'warning' : isActive ? 'success' : 'neutral'} size="sm">
+                      {statusLabel}
                     </Badge>
-                  </div>
-
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-900 leading-snug line-clamp-1 hover:text-[#1A365D]">
-                      {item.title}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 line-clamp-3 mt-1.5 leading-relaxed">
-                      {item.description}
-                    </p>
-                  </div>
-
-                  {/* Metadata tags */}
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
-                      <Calendar size={13} className="text-slate-400" />
-                      <span>{new Date(item.createdAt).toLocaleDateString()}</span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
-                      <span>Jurisdiction: {item.jurisdictionCity || item.city || 'Pakistan'}</span>
-                    </div>
-
                     {item.urgency === 'urgent' && (
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-100 px-2.5 py-1 rounded-lg">
-                        <Clock size={13} />
-                        <span>Urgent Hearing</span>
-                      </div>
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-700">
+                        <Clock size={13} /> Urgent
+                      </span>
                     )}
                   </div>
-
-                  {/* Timeline preview */}
-                  {item.timeline && item.timeline.length > 0 && (
-                    <div className="border-t border-slate-100 pt-3 mt-2">
-                      <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                        Latest Progress
-                      </div>
-                      <div className="text-xs font-semibold text-slate-800">
-                        • {item.timeline[item.timeline.length - 1].title}
-                      </div>
-                      {item.timeline[item.timeline.length - 1].description && (
-                        <div className="text-xs text-slate-500 mt-0.5 line-clamp-1">
-                          {item.timeline[item.timeline.length - 1].description}
-                        </div>
-                      )}
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                    <span>{item.category}</span>
+                    <span>{item.jurisdictionCity || item.city || 'Pakistan'}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar size={12} />
+                      {new Date(item.createdAt).toLocaleDateString()}
+                    </span>
+                    {typeof item.pendingProposalCount === 'number' && (
+                      <span>{item.pendingProposalCount} pending {item.pendingProposalCount === 1 ? 'proposal' : 'proposals'}</span>
+                    )}
+                  </div>
+                  {isActive && (
+                    <div className="mt-3">
+                      <CaseResolutionControls legalCase={item} />
                     </div>
                   )}
                 </div>
 
-                {/* Card actions */}
-                <div className="pt-4 mt-4 border-t border-slate-100 flex items-center gap-2">
-                  {isOpen && (
+                <div className="flex items-center gap-2 sm:justify-end">
+                  {canManageListing ? (
                     <Button
+                      type="button"
                       variant="primary"
-                      fullWidth
+                      size="sm"
                       onClick={() => setSelectedCaseForProposals(item)}
-                      icon={<MessageSquare size={16} />}
+                      icon={<MessageSquare size={15} />}
                     >
-                      Review Proposals
+                      Review proposals
+                    </Button>
+                  ) : isActive ? (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => openChat(item.chatId || item.id, `Case: ${item.title}`)}
+                      icon={<MessageSquare size={15} />}
+                    >
+                      Message
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSelectedCaseForProposals(item)}
+                    >
+                      Proposal history
                     </Button>
                   )}
 
-                  {isActive && (
-                    <div className="flex items-center gap-2 w-full">
-                      <Button
-                        variant="primary"
-                        className="flex-1"
-                        onClick={() => openChat(item.id, `Case: ${item.title}`)}
-                        icon={<MessageSquare size={16} />}
-                      >
-                        Message
-                      </Button>
-                      <Button
-                        variant="outline"
-                        className="text-rose-600 border-rose-200 hover:bg-rose-50"
-                        onClick={() => handleCloseCase(item.id)}
-                      >
-                        Resolve
-                      </Button>
-                    </div>
-                  )}
-
-                  {isClosed && (
-                    <div className="w-full">
-                      {!item.hasBeenRated ? (
-                        <Button
-                          variant="secondary"
-                          fullWidth
-                          onClick={() => setSelectedCaseForRating(item)}
-                          icon={<Star size={16} />}
+                  <details className="relative">
+                    <summary
+                      aria-label={`More actions for ${item.title}`}
+                      className="flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A365D] [&::-webkit-details-marker]:hidden"
+                    >
+                      <MoreHorizontal size={19} />
+                    </summary>
+                    <div className="absolute right-0 top-full z-30 mt-1 min-w-44 rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg">
+                      {canManageListing && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={(event) => {
+                              event.currentTarget.closest('details')?.removeAttribute('open');
+                              openEditCase(item);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                          >
+                            <Pencil size={15} /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={(event) => {
+                              event.currentTarget.closest('details')?.removeAttribute('open');
+                              void handleListingAction(item, isOpen ? 'pause' : 'resume');
+                            }}
+                            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                          >
+                            {isOpen ? <Pause size={15} /> : <Play size={15} />}
+                            {isOpen ? 'Pause listing' : 'Resume listing'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={(event) => {
+                              event.currentTarget.closest('details')?.removeAttribute('open');
+                              void handleListingAction(item, 'cancel');
+                            }}
+                            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                          >
+                            <XCircle size={15} /> Cancel listing
+                          </button>
+                        </>
+                      )}
+                      {isClosed && !item.hasBeenRated && (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.currentTarget.closest('details')?.removeAttribute('open');
+                            setSelectedCaseForRating(item);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
                         >
-                          Rate Advocate
-                        </Button>
-                      ) : (
-                        <div className="w-full text-center text-xs font-semibold text-emerald-600 bg-emerald-50 py-2 rounded-xl">
-                          ✓ Advocate Rated & Matter Resolved
+                          <Star size={15} /> Rate advocate
+                        </button>
+                      )}
+                      {isClosed && item.hasBeenRated && (
+                        <div className="flex items-center gap-2 px-3 py-2 text-sm text-emerald-700">
+                          <CheckCircle size={15} /> Rated
                         </div>
                       )}
+                      {!canManageListing && !isActive && !isClosed && (
+                        <span className="block px-3 py-2 text-sm text-slate-400">No further actions</span>
+                      )}
                     </div>
+                  </details>
+                  {isMutating && (
+                    <span role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-300 border-t-[#1A365D]" />
+                      Updating
+                    </span>
                   )}
                 </div>
-              </Card>
+              </article>
             );
           })}
         </div>
@@ -345,6 +408,67 @@ export const ActiveCasesView: React.FC<Props> = ({ onPostNewCase }) => {
           onSuccess={() => setSelectedCaseForRating(null)}
         />
       )}
+
+      <Modal
+        isOpen={confirmedAction !== null}
+        onClose={() => {
+          if (!mutatingCaseId) setConfirmedAction(null);
+        }}
+        title="Cancel this listing?"
+        maxWidth="440px"
+      >
+        <div className="space-y-5">
+          <p className="text-sm leading-6 text-slate-600">
+            This will close the listing to new proposals and mark pending proposals as not selected. This cannot be undone.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={mutatingCaseId !== null}
+              onClick={() => setConfirmedAction(null)}
+            >
+              Keep open
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              loading={confirmedAction !== null && mutatingCaseId === confirmedAction.item.id}
+              disabled={confirmedAction === null || mutatingCaseId !== null}
+              onClick={() => void confirmCaseAction()}
+            >
+              Cancel listing
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal isOpen={editingCase !== null} onClose={() => setEditingCase(null)} title="Edit case listing" maxWidth="640px">
+        <form onSubmit={saveCaseEdit} className="space-y-4">
+          <label className="block space-y-1.5">
+            <span className="text-sm font-semibold text-slate-700">Title</span>
+            <input required minLength={10} maxLength={100} value={editTitle} onChange={(event) => setEditTitle(event.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-sm font-semibold text-slate-700">Description</span>
+            <textarea required minLength={25} maxLength={2500} rows={5} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" />
+          </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-semibold text-slate-700">Practice area</span>
+              <input required maxLength={100} value={editCategory} onChange={(event) => setEditCategory(event.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-semibold text-slate-700">City</span>
+              <input required maxLength={100} value={editCity} onChange={(event) => setEditCity(event.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm" />
+            </label>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setEditingCase(null)}>Cancel</Button>
+            <Button type="submit" loading={savingCase}>Save changes</Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

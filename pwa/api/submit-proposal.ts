@@ -139,7 +139,7 @@ export default async function handler(req: any, res: any) {
       const proposalId = `${caseId}_${lawyerId}`;
       const proposalRef = db.collection('proposals').doc(proposalId);
       const existingProposal = await transaction.get(proposalRef);
-      if (existingProposal.exists) {
+      if (existingProposal.exists && existingProposal.get('status') !== 'withdrawn') {
         throw new ApiError(
           409,
           'already-exists',
@@ -148,6 +148,23 @@ export default async function handler(req: any, res: any) {
       }
 
       // 4. Deduct one credit, create the proposal and record the ledger entry.
+      const now = Date.now();
+      const attempt = existingProposal.exists
+        ? (typeof existingProposal.get('attempt') === 'number' ? existingProposal.get('attempt') + 1 : 2)
+        : 1;
+      const lawyerSummary = {
+        id: lawyerId,
+        displayName: typeof lawyer.displayName === 'string' ? lawyer.displayName : 'Licensed Advocate',
+        photoURL: typeof lawyer.photoURL === 'string' ? lawyer.photoURL : null,
+        city: typeof lawyer.city === 'string' ? lawyer.city : '',
+        specialization: Array.isArray(lawyer.specialization) ? lawyer.specialization : [],
+        rating: typeof lawyer.rating === 'number' ? lawyer.rating : 0,
+        ratingCount: typeof lawyer.ratingCount === 'number' ? lawyer.ratingCount : 0,
+        isPremium: lawyer.isPremium === true,
+        bio: typeof lawyer.bio === 'string' ? lawyer.bio : '',
+        professionalExperience: typeof lawyer.professionalExperience === 'string' ? lawyer.professionalExperience : '',
+        status: 'verified',
+      };
       transaction.update(lawyerRef, {
         credits: FieldValue.increment(-1),
       });
@@ -159,16 +176,29 @@ export default async function handler(req: any, res: any) {
         bidAmount,
         message,
         status: 'pending',
-        createdAt: Date.now(),
+        lawyerSummary,
+        attempt,
+        createdAt: now,
+        updatedAt: now,
       });
 
-      const ledgerRef = db.collection('transactions').doc(`bid_${proposalId}`);
+      const caseUpdate: Record<string, FieldValue | number> = { updatedAt: now };
+      if (typeof caseData.proposalCount === 'number') {
+        caseUpdate.proposalCount = FieldValue.increment(existingProposal.exists ? 0 : 1);
+      }
+      if (typeof caseData.pendingProposalCount === 'number') {
+        caseUpdate.pendingProposalCount = FieldValue.increment(1);
+      }
+      transaction.update(caseRef, caseUpdate);
+
+      const operationId = attempt === 1 ? proposalId : `${proposalId}_${attempt}`;
+      const ledgerRef = db.collection('transactions').doc(`bid_${operationId}`);
       transaction.set(ledgerRef, {
         userId: lawyerId,
         amount: 0,
         type: 'bid_submission',
         creditsDeducted: 1,
-        operationId: proposalId,
+        operationId,
         status: 'completed',
         timestamp: new Date().toISOString(),
       });

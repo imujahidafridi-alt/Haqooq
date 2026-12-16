@@ -11,7 +11,7 @@ import {
   reauthenticateWithPopup,
   EmailAuthProvider
 } from 'firebase/auth';
-import { doc, setDoc, getDoc, getDocFromCache, updateDoc, deleteDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, getDocFromCache, updateDoc, deleteDoc, runTransaction } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { UserProfile, UserRole } from '../types/models';
 import { normalizeSpecialization } from '../constants/legalDomains';
@@ -52,6 +52,18 @@ export interface RegistrationIntent {
   expiresAt: number;
 }
 
+const initializeVerificationDraft = async (uid: string, name: string, council?: string, licenseNumber?: string) => {
+  if (!council || !licenseNumber) return;
+  const ref = doc(db, 'lawyer_verifications', uid);
+  await runTransaction(db, async transaction => {
+    const existing = await transaction.get(ref);
+    if (!existing.exists()) transaction.set(ref, {
+      fullName: name, barCouncil: council, licenseNumber, courtLevel: '',
+      enrollmentDate: '', expiryDate: '', relativeName: '', status: 'draft'
+    });
+  });
+};
+
 export const recoverOrphanProfile = async (
   authUser: { uid: string; email: string | null; displayName: string | null; photoURL?: string | null }
 ): Promise<UserProfile> => {
@@ -61,7 +73,7 @@ export const recoverOrphanProfile = async (
   try {
     const existingSnap = await getDoc(userDocRef);
     if (existingSnap && existingSnap.exists()) {
-      safeDeleteDoc(intentDocRef);
+      if (existingSnap.data().role !== 'lawyer' || !['pending', 'rejected', 'more_info'].includes(existingSnap.data().status)) safeDeleteDoc(intentDocRef);
       return existingSnap.data() as UserProfile;
     }
   } catch (e) {
@@ -118,6 +130,7 @@ export const recoverOrphanProfile = async (
   }
 
   await setDoc(userDocRef, recoveredProfile);
+  if (recoveredRole === 'lawyer') await initializeVerificationDraft(authUser.uid, recoveredProfile.displayName, intent.barCouncil, intent.licenseNumber).catch(error => console.error('Could not initialize verification draft:', error));
   if (recoveredRole !== 'lawyer') safeDeleteDoc(intentDocRef);
 
   return recoveredProfile as UserProfile;
@@ -180,6 +193,7 @@ export const registerUser = async (
 
   try {
     await timeoutPromise(10000, setDoc(doc(db, 'users', user.uid), newUserProfile), 'Profile creation timed out');
+    if (role === 'lawyer') await initializeVerificationDraft(user.uid, newUserProfile.displayName, details?.barCouncil, details?.licenseNumber).catch(error => console.error('Could not initialize verification draft:', error));
     if (role !== 'lawyer') safeDeleteDoc(intentRef);
   } catch (e: any) {
     console.error("Profile creation failed, leaving intent for recovery:", e);
@@ -291,6 +305,7 @@ export const signInWithGoogle = async (
   }
 
   await setDoc(docRef, newUserProfile);
+  if (assignedRole === 'lawyer') await initializeVerificationDraft(user.uid, newUserProfile.displayName, lawyerMeta?.barCouncil, lawyerMeta?.licenseNumber).catch(error => console.error('Could not initialize verification draft:', error));
   if (assignedRole !== 'lawyer') safeDeleteDoc(intentRef);
   return newUserProfile as UserProfile;
 };
