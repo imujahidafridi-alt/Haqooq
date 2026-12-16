@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Scale,
   ShieldCheck,
@@ -20,6 +20,8 @@ import {
   ChevronRight,
   BadgeCheck,
   Clock,
+  Menu,
+  X,
 } from 'lucide-react';
 import { SUPPORT_CONFIG } from '../../constants/supportConfig';
 import { UserRole } from '../../types/models';
@@ -48,7 +50,7 @@ const BrandMark: React.FC = () => (
     </div>
     <div className="leading-none">
       <span className="text-lg font-black tracking-tight text-white">Haqooq</span>
-      <span className="ml-1.5 align-middle text-[9px] font-bold uppercase tracking-widest text-[#C5A880] bg-white/10 border border-[#C5A880]/30 px-1.5 py-0.5 rounded">
+      <span className="ml-1.5 align-middle text-[9px] font-bold uppercase tracking-widest text-[#C5A880] bg-white/10 border border-[#C5A880]/30 px-1.5 py-0.5 rounded max-[380px]:hidden">
         Legal
       </span>
     </div>
@@ -62,45 +64,121 @@ const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => 
   </span>
 );
 
+const LANDING_NAV_ITEMS = [
+  { id: 'problem', label: 'Why Haqooq' },
+  { id: 'how-it-works', label: 'How it works' },
+  { id: 'features', label: 'Features' },
+  { id: 'trust', label: 'Trust & Safety' },
+] as const;
+
 export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
+
   const scrollTo = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const target = document.getElementById(id);
+    if (!target) return;
+
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    target.scrollIntoView({
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      block: 'start',
+    });
+    setIsMobileNavOpen(false);
   };
 
+  useEffect(() => {
+    if (!isMobileNavOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsMobileNavOpen(false);
+        mobileMenuButtonRef.current?.focus();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileNavOpen]);
+
   return (
-    <div className="min-h-screen w-full bg-white text-slate-900 scroll-smooth">
+    <div className="min-h-screen w-full bg-white text-slate-900">
       {/* ================= NAV ================= */}
-      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#0B1526]/85 backdrop-blur-md">
+      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#0B1526]/95 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
-          <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="cursor-pointer">
+          <button
+            type="button"
+            aria-label="Haqooq home"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A880] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526]"
+          >
             <BrandMark />
           </button>
 
           <nav className="hidden items-center gap-7 text-sm font-medium text-slate-300 lg:flex">
-            <button type="button" onClick={() => scrollTo('problem')} className="transition-colors hover:text-white cursor-pointer">Why Haqooq</button>
-            <button type="button" onClick={() => scrollTo('how-it-works')} className="transition-colors hover:text-white cursor-pointer">How it works</button>
-            <button type="button" onClick={() => scrollTo('features')} className="transition-colors hover:text-white cursor-pointer">Features</button>
-            <button type="button" onClick={() => scrollTo('trust')} className="transition-colors hover:text-white cursor-pointer">Trust &amp; Safety</button>
+            {LANDING_NAV_ITEMS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => scrollTo(item.id)}
+                className="rounded-md transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A880] focus-visible:ring-offset-4 focus-visible:ring-offset-[#0B1526] cursor-pointer"
+              >
+                {item.label}
+              </button>
+            ))}
           </nav>
 
           <div className="flex items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={onLogin}
-              className="rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-200 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+              className="min-h-11 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-200 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A880] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526] cursor-pointer max-[380px]:px-2 max-[380px]:text-xs"
             >
               Sign In
             </button>
             <button
               type="button"
               onClick={() => onRegister('client')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#C5A880] px-3.5 py-2 text-sm font-bold text-[#0B1526] shadow-sm transition-all hover:bg-[#d4bb98] active:scale-[0.99] cursor-pointer"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#C5A880] px-3.5 py-2 text-sm font-bold text-[#0B1526] shadow-sm transition-all hover:bg-[#d4bb98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526] active:scale-[0.99] cursor-pointer max-[380px]:gap-1 max-[380px]:px-2.5 max-[380px]:text-xs"
             >
-              Get Started
+              <span className="max-[380px]:hidden">Get Started</span>
+              <span className="hidden max-[380px]:inline">Join</span>
               <ArrowRight size={15} />
+            </button>
+            <button
+              ref={mobileMenuButtonRef}
+              type="button"
+              aria-label={isMobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={isMobileNavOpen}
+              aria-controls={isMobileNavOpen ? 'landing-mobile-nav' : undefined}
+              onClick={() => setIsMobileNavOpen((open) => !open)}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-white/15 text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A880] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526] lg:hidden"
+            >
+              {isMobileNavOpen ? <X size={19} aria-hidden="true" /> : <Menu size={19} aria-hidden="true" />}
             </button>
           </div>
         </div>
+
+        {isMobileNavOpen && (
+          <nav
+            id="landing-mobile-nav"
+            aria-label="Landing page sections"
+            className="absolute inset-x-0 top-full border-t border-white/10 bg-[#0B1526] px-4 py-3 shadow-xl lg:hidden"
+          >
+            <div className="mx-auto max-w-7xl space-y-1">
+              {LANDING_NAV_ITEMS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => scrollTo(item.id)}
+                  className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-slate-200 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A880] cursor-pointer"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </nav>
+        )}
       </header>
 
       {/* ================= HERO ================= */}
@@ -127,7 +205,7 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
             <h1 className="mt-6 text-4xl font-black leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl">
               Legal help you can{' '}
               <span className="bg-gradient-to-r from-[#C5A880] to-[#E9D9BA] bg-clip-text text-transparent">trust</span>
-              <br className="hidden sm:block" /> — without the guesswork.
+              {' '}— without the guesswork.
             </h1>
 
             <p className="mt-6 max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg">
@@ -162,28 +240,28 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
           </div>
 
           {/* Product preview */}
-          <div className="animate-fade-in lg:justify-self-end">
+          <div className="hidden animate-fade-in lg:block lg:justify-self-end">
             <div className="relative mx-auto w-full max-w-md">
               <div className="absolute -inset-3 rounded-[2rem] bg-gradient-to-br from-[#C5A880]/30 via-transparent to-sky-500/10 blur-xl" />
               <div className="relative rounded-3xl border border-white/10 bg-white/[0.06] p-3 shadow-2xl backdrop-blur-sm">
                 <div className="rounded-2xl bg-white p-5 text-slate-900 shadow-xl">
                   <div className="flex items-start justify-between">
                     <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Property / Real Estate Law</div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Sample matter · Property / Real Estate Law</div>
                       <div className="mt-1 text-base font-bold leading-snug text-[#1A365D]">Commercial lease dispute — Lahore</div>
                     </div>
-                    <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700">Open</span>
+                    <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600">Example</span>
                   </div>
 
                   <div className="mt-4 flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs">
-                    <span className="font-medium text-slate-500">Client budget</span>
+                    <span className="font-medium text-slate-500">Example budget</span>
                     <span className="font-bold text-slate-800">PKR 45,000</span>
                   </div>
 
                   <div className="mt-4 space-y-2.5">
                     <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400">
-                      <span>Verified proposals</span>
-                      <span>3 received</span>
+                      <span>Example proposals</span>
+                      <span>Compare fees &amp; fit</span>
                     </div>
 
                     <div className="rounded-xl border border-slate-200 p-3">
@@ -194,7 +272,7 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
                             <span className="truncate text-sm font-bold text-slate-800">Adv. Ayesha Khan</span>
                             <BadgeCheck size={14} className="shrink-0 text-emerald-600" />
                           </div>
-                          <div className="text-[11px] text-slate-500">12 yrs · Property &amp; Civil</div>
+                          <div className="text-[11px] text-slate-500">Property &amp; Civil Law</div>
                         </div>
                         <div className="text-right">
                           <div className="text-sm font-bold text-[#1A365D]">PKR 38,000</div>
@@ -211,7 +289,7 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
                             <span className="truncate text-sm font-bold text-slate-800">Adv. Muhammad Raza</span>
                             <BadgeCheck size={14} className="shrink-0 text-emerald-600" />
                           </div>
-                          <div className="text-[11px] text-slate-500">9 yrs · Real Estate</div>
+                          <div className="text-[11px] text-slate-500">Real Estate Law</div>
                         </div>
                         <div className="text-right">
                           <div className="text-sm font-bold text-[#1A365D]">PKR 42,500</div>
@@ -228,14 +306,14 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
               </div>
 
               {/* Floating trust chip */}
-              <div className="absolute -bottom-5 -left-4 hidden items-center gap-2 rounded-2xl border border-white/10 bg-[#0F1F38]/95 px-3.5 py-2.5 shadow-xl backdrop-blur sm:flex">
+              <div className="absolute -bottom-5 -left-4 hidden items-center gap-2 rounded-2xl border border-white/10 bg-[#0F1F38]/95 px-3.5 py-2.5 shadow-xl backdrop-blur xl:flex">
                 <ShieldCheck size={18} className="text-emerald-400" />
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Credential check</div>
                   <div className="text-xs font-semibold text-white">Bar Council verified</div>
                 </div>
               </div>
-              <div className="absolute -right-3 -top-4 hidden items-center gap-2 rounded-2xl border border-[#C5A880]/30 bg-[#0F1F38]/95 px-3.5 py-2.5 shadow-xl backdrop-blur sm:flex">
+              <div className="absolute -right-3 -top-4 hidden items-center gap-2 rounded-2xl border border-[#C5A880]/30 bg-[#0F1F38]/95 px-3.5 py-2.5 shadow-xl backdrop-blur xl:flex">
                 <Coins size={17} className="text-[#C5A880]" />
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Fair bidding</div>
@@ -248,7 +326,7 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
       </section>
 
       {/* ================= PILLARS STRIP ================= */}
-      <div className="border-y border-slate-200 bg-white">
+      <div id="problem" className="scroll-mt-20 border-y border-slate-200 bg-white">
         <div className="mx-auto grid max-w-7xl grid-cols-1 divide-y divide-slate-200 px-4 sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:px-6">
           {[
             { icon: ShieldCheck, title: 'Verified advocates', text: 'Credentials reviewed before bidding' },
@@ -268,60 +346,8 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
         </div>
       </div>
 
-      {/* ================= PROBLEM ================= */}
-      <section id="problem" className="bg-[#F8FAFC] py-20 sm:py-24">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="mx-auto max-w-2xl text-center">
-            <SectionLabel>The problem we solve</SectionLabel>
-            <h2 className="mt-4 text-3xl font-black tracking-tight text-[#1A365D] sm:text-4xl">
-              Finding the right lawyer shouldn&apos;t feel like a gamble
-            </h2>
-            <p className="mt-4 text-sm leading-relaxed text-slate-600 sm:text-base">
-              Citizens struggle to find trustworthy advocates, understand fair fees, and keep track of
-              their case. Advocates struggle to reach the right clients. Haqooq fixes both sides.
-            </p>
-          </div>
-
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              {
-                icon: ShieldCheck,
-                title: 'Is this lawyer real?',
-                text: 'Unverified legal advice is a risk. Every advocate is checked against Bar Council credentials before they can bid.',
-              },
-              {
-                icon: Gavel,
-                title: 'What should this cost?',
-                text: 'Hidden fees create mistrust. Advocates submit competing, itemised proposals you can compare side by side.',
-              },
-              {
-                icon: MessagesSquare,
-                title: 'Where did we leave off?',
-                text: 'Deals live in scattered chat threads. Cases, messages and timelines stay organised in one secure workspace.',
-              },
-              {
-                icon: MapPin,
-                title: 'Can I find help near me?',
-                text: 'Access depends on who you know. Search verified advocates by city and practice area from anywhere in Pakistan.',
-              },
-            ].map((item) => (
-              <div
-                key={item.title}
-                className="group rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#C5A880]/60 hover:shadow-md"
-              >
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#1A365D] text-[#C5A880] shadow-sm">
-                  <item.icon size={21} />
-                </div>
-                <h3 className="mt-4 text-base font-bold text-slate-900">{item.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-600">{item.text}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* ================= HOW IT WORKS ================= */}
-      <section id="how-it-works" className="bg-white py-20 sm:py-24">
+      <section id="how-it-works" className="scroll-mt-20 bg-white py-16 sm:py-20 lg:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="mx-auto max-w-2xl text-center">
             <SectionLabel>How it works</SectionLabel>
@@ -349,7 +375,7 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
               <ol className="mt-6 space-y-5">
                 {[
                   { title: 'Post your legal matter', text: 'Describe your issue in plain language, choose the relevant practice area, and keep your details private.' },
-                  { title: 'Compare verified proposals', text: 'Review transparent fees, experience and approach from advocates who have passed credential review.' },
+                  { title: 'Compare verified proposals', text: 'Review fees, practice-area fit, and each advocate’s proposed approach.' },
                   { title: 'Hire and collaborate', text: 'Chat securely, share documents and follow your case timeline in one place.' },
                 ].map((step, i) => (
                   <li key={step.title} className="flex gap-4">
@@ -412,7 +438,7 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
       </section>
 
       {/* ================= FEATURES ================= */}
-      <section id="features" className="bg-[#F8FAFC] py-20 sm:py-24">
+      <section id="features" className="scroll-mt-20 bg-[#F8FAFC] py-16 sm:py-20 lg:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="mx-auto max-w-2xl text-center">
             <SectionLabel>What you get</SectionLabel>
@@ -429,7 +455,7 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
               { icon: ShieldCheck, title: 'Bar Council verification', text: 'Advocate credentials are reviewed before bidding access is granted.' },
               { icon: Gavel, title: 'Transparent bidding', text: 'Clients compare proposal fees and approach; advocates compete on merit.' },
               { icon: MessagesSquare, title: 'Real-time messaging', text: 'Secure, in-app chat keeps every conversation attached to the case.' },
-              { icon: Search, title: 'Smart matching', text: 'Filter by city, court level and practice area to find relevant counsel fast.' },
+              { icon: Search, title: 'Find relevant counsel', text: 'Browse verified advocates by city and legal practice area.' },
               { icon: FileText, title: 'Case timeline', text: 'Track milestones, hearings and updates with a shared case history.' },
               { icon: Coins, title: 'Bidding credits', text: 'A fair credit system prevents spam and keeps proposals serious.' },
             ].map((item) => (
@@ -446,7 +472,7 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
       </section>
 
       {/* ================= TRUST ================= */}
-      <section id="trust" className="bg-white py-20 sm:py-24">
+      <section id="trust" className="scroll-mt-20 bg-white py-16 sm:py-20 lg:py-24">
         <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:items-center">
           <div>
             <SectionLabel>Trust &amp; safety</SectionLabel>
@@ -510,7 +536,7 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
       </section>
 
       {/* ================= FINAL CTA ================= */}
-      <section className="bg-[#F8FAFC] pb-20 pt-4 sm:pb-24">
+      <section className="bg-[#F8FAFC] pb-16 pt-4 sm:pb-20 lg:pb-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#1A365D] to-[#0B1526] px-6 py-12 text-center shadow-2xl sm:px-12 sm:py-16">
             <div className="pointer-events-none absolute inset-0 opacity-[0.06]" style={{ backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)', backgroundSize: '44px 44px' }} />
@@ -567,10 +593,13 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
             <div>
               <div className="text-xs font-bold uppercase tracking-wider text-slate-400">Platform</div>
               <ul className="mt-3 space-y-2 text-sm text-slate-600">
-                <li><button type="button" onClick={() => scrollTo('problem')} className="hover:text-[#1A365D] cursor-pointer">Why Haqooq</button></li>
-                <li><button type="button" onClick={() => scrollTo('how-it-works')} className="hover:text-[#1A365D] cursor-pointer">How it works</button></li>
-                <li><button type="button" onClick={() => scrollTo('features')} className="hover:text-[#1A365D] cursor-pointer">Features</button></li>
-                <li><button type="button" onClick={() => scrollTo('trust')} className="hover:text-[#1A365D] cursor-pointer">Trust &amp; Safety</button></li>
+                {LANDING_NAV_ITEMS.map((item) => (
+                  <li key={item.id}>
+                    <button type="button" onClick={() => scrollTo(item.id)} className="hover:text-[#1A365D] cursor-pointer">
+                      {item.label}
+                    </button>
+                  </li>
+                ))}
               </ul>
             </div>
 

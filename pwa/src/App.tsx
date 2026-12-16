@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAuthStore } from './store/authStore';
 import { useUIStore } from './store/uiStore';
 import { ResponsiveLayout } from './components/layout/ResponsiveLayout';
@@ -41,27 +41,30 @@ export const App: React.FC = () => {
   const [authMode, setAuthMode] = useState<'landing' | 'login' | 'register'>('landing');
   const [registerRole, setRegisterRole] = useState<UserRole>('client');
   const [activeChatContext, setActiveChatContext] = useState<{ id: string; title: string } | null>(null);
+  const hasResolvedInitialAuth = useRef(false);
 
   // Synchronize Firebase Auth state
   useEffect(() => {
-    // Safety fallback timer: Ensure spinner never hangs longer than 2s on network/refresh
-    const safetyTimer = setTimeout(() => {
-      setLoading(false);
-    }, 2000);
-
     let stopProfile: (() => void) | undefined;
     const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
       stopProfile?.();
       stopProfile = undefined;
-      setUser(null);
       setActiveChatContext(null);
       if (firebaseUser) {
+        const cachedUser = useAuthStore.getState().user;
+        if (!hasResolvedInitialAuth.current || cachedUser?.id !== firebaseUser.uid) {
+          if (cachedUser && cachedUser.id !== firebaseUser.uid) {
+            setUser(null);
+          }
+          setLoading(true);
+        }
+        hasResolvedInitialAuth.current = true;
+
         // Real-time listener for user profile in Firestore
         const userDocRef = doc(db, 'users', firebaseUser.uid);
         stopProfile = onSnapshot(
           userDocRef,
           (docSnap) => {
-            clearTimeout(safetyTimer);
             if (docSnap.exists()) {
               const profileData = { id: docSnap.id, ...docSnap.data() } as UserProfile | LawyerProfile;
               setUser(profileData);
@@ -71,22 +74,18 @@ export const App: React.FC = () => {
             setLoading(false);
           },
           (err) => {
-            clearTimeout(safetyTimer);
             console.error('Firestore user profile listener error:', err);
             setLoading(false);
           }
         );
-
-
       } else {
-        clearTimeout(safetyTimer);
+        hasResolvedInitialAuth.current = true;
         setUser(null);
         setLoading(false);
       }
     });
 
     return () => {
-      clearTimeout(safetyTimer);
       stopProfile?.();
       unsubscribeAuth();
     };

@@ -22,11 +22,6 @@ export const useAuthStore = create<AuthState>()(
     {
       name: 'haqooq_pwa_auth',
       partialize: (state) => ({ user: state.user }),
-      onRehydrateStorage: () => (state) => {
-        if (state?.user) {
-          state.setLoading(false);
-        }
-      },
     }
   )
 );

@@ -10,6 +10,7 @@ import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { SUPPORT_CONFIG } from '../../constants/supportConfig';
+import { CheckCircle2, FileText, Upload } from 'lucide-react';
 
 export const PendingApprovalView: React.FC = () => {
   const { user, logout } = useAuthStore();
@@ -145,9 +146,39 @@ export const PendingApprovalView: React.FC = () => {
               <Input label="Father’s or husband’s name (optional)" value={relativeName} onChange={e => setRelativeName(e.target.value)} maxLength={150} />
             </fieldset>
             <fieldset className="space-y-3 border-t pt-5"><legend className="text-lg font-semibold">License document</legend>
-              <label htmlFor="license-file" className="block text-sm text-slate-700">Bar Council license or enrollment certificate · PDF or image under 10 MB</label>
-              <input id="license-file" type="file" accept="application/pdf,image/*" onChange={e => setFile(e.target.files?.[0] || null)} className="block w-full text-sm" />
-              {application?.documentPath && !file && <p className="text-sm text-slate-600">Your previously submitted document will be used. Choose a file to replace it.</p>}
+              <label htmlFor="license-file" className="block text-sm text-slate-700">Bar Council license or enrollment certificate</label>
+              <p id="license-file-help" className="text-xs text-slate-500">PDF, JPEG, PNG, WebP or GIF · Under 10 MB</p>
+              <label className={`relative flex min-h-20 items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-4 transition focus-within:border-[#1A365D] focus-within:outline-none focus-within:ring-4 focus-within:ring-[#1A365D]/10 ${saving ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-[#1A365D]/40 hover:bg-white'}`}>
+                <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${file ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-[#1A365D]'}`}>
+                  {file ? <CheckCircle2 size={20} aria-hidden="true" /> : <FileText size={20} aria-hidden="true" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-slate-800">
+                    {file?.name || (application?.documentPath ? 'License document already uploaded' : 'Choose your license document')}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-slate-500">
+                    {file
+                      ? 'File selected · Choose another to replace it'
+                      : application?.documentPath
+                        ? 'Your previous document will be used unless you replace it.'
+                        : 'Select a file from your device'}
+                  </span>
+                </span>
+                <span className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#1A365D] shadow-xs transition">
+                  <Upload size={15} aria-hidden="true" />
+                  {file || application?.documentPath ? 'Replace' : 'Browse'}
+                </span>
+                <input
+                  id="license-file"
+                  type="file"
+                  accept="application/pdf,image/jpeg,image/png,image/webp,image/gif"
+                  aria-label="Choose or replace license document"
+                  aria-describedby="license-file-help"
+                  onChange={e => setFile(e.target.files?.[0] || null)}
+                  disabled={saving}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+                />
+              </label>
             </fieldset>
             <label className="flex items-start gap-2 text-sm text-slate-700"><input type="checkbox" checked={declared} onChange={e => setDeclared(e.target.checked)} required /> I confirm these details and the license belong to me and are accurate. Haqooq may contact the relevant Bar Council.</label>
             <Button type="submit" loading={saving} fullWidth>Submit for review</Button>
