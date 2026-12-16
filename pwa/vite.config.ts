@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
       configureServer(server) {
         server.middlewares.use(async (req, res, next) => {
           const path = req.url?.split('?')[0];
-          if (path !== '/api/blob-token' && path !== '/api/blob-read' && path !== '/api/lawyer-verification-submit') return next();
+          if (path !== '/api/blob-token' && path !== '/api/blob-read' && path !== '/api/lawyer-verification-submit' && path !== '/api/submit-proposal' && path !== '/api/accept-proposal' && path !== '/api/submit-credit-purchase' && path !== '/api/submit-rating' && path !== '/api/delete-account' && path !== '/api/submit-report' && path !== '/api/update-case') return next();
           try {
             let body = '';
             for await (const chunk of req) {
@@ -44,32 +44,32 @@ export default defineConfig(({ mode }) => {
       registerType: 'autoUpdate',
       includeAssets: ['favicon.png', 'icon.png', 'logo.png', 'splash-icon.png', 'icon-192.png', 'icon-512.png'],
       manifest: {
+        id: '/',
         name: 'Haqooq - Legal Marketplace & Justice Portal',
         short_name: 'Haqooq',
         description: 'Connecting citizens with verified lawyers across Pakistan. Post legal matters, review advocate proposals, and consult in real time.',
         theme_color: '#1A365D',
         background_color: '#0F172A',
         display: 'standalone',
-        orientation: 'portrait',
         scope: '/',
         start_url: '/',
         icons: [
           {
             src: '/favicon.png',
-            sizes: '64x64 32x32 24x24 16x16',
+            sizes: '192x192',
             type: 'image/png'
           },
           {
-            src: '/icon-192.png',
-            sizes: '192x192',
+            src: '/splash-icon.png',
+            sizes: '512x512',
             type: 'image/png',
             purpose: 'any'
           },
           {
-            src: '/icon-512.png',
-            sizes: '512x512',
+            src: '/icon.png',
+            sizes: '1024x1024',
             type: 'image/png',
-            purpose: 'maskable'
+            purpose: 'any'
           }
         ]
       },

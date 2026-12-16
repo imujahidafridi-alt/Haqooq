@@ -6,7 +6,7 @@ import { Badge } from '../common/Badge';
 import { logoutUser } from '../../services/authService';
 import { db } from '../../lib/firebase';
 import { collection, doc, limit, onSnapshot, orderBy, query, updateDoc, where } from 'firebase/firestore';
-import { Bell, Check, ChevronDown, LogOut, PlusCircle, Scale, UserRound, Zap } from 'lucide-react';
+import { Bell, Check, ChevronDown, LogOut, PlusCircle, UserRound, Zap } from 'lucide-react';
 
 interface UserNotification {
   id: string;
@@ -24,7 +24,6 @@ export const Header: React.FC = () => {
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [notificationError, setNotificationError] = useState(false);
-  const [logoFailed, setLogoFailed] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountTriggerRef = useRef<HTMLButtonElement>(null);
   const unreadCount = notifications.filter((notification) => !notification.read).length;
@@ -166,37 +165,12 @@ export const Header: React.FC = () => {
     <header className="sticky top-0 z-50 flex h-16 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/95 px-3 shadow-2xs backdrop-blur-md transition-colors sm:px-6 lg:px-8">
       <button
         type="button"
-        aria-label="Haqooq home"
+        aria-label="Haqooq.Online home"
         onClick={() => openModule(isLawyer ? 'feed' : 'cases')}
         className="group flex min-w-0 items-center gap-2 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A365D] focus-visible:ring-offset-2 sm:gap-3"
       >
-        <span className="relative flex h-9 w-9 shrink-0 items-center justify-center">
-          {logoFailed ? (
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1A365D] text-[#C5A880] shadow-xs">
-              <Scale size={20} aria-hidden="true" />
-            </span>
-          ) : (
-            <img
-              src="/logo.png"
-              alt=""
-              aria-hidden="true"
-              onError={() => setLogoFailed(true)}
-              className="h-9 w-9 rounded-xl object-contain shadow-xs transition-transform group-hover:scale-105"
-            />
-          )}
-        </span>
-        <span className="flex min-w-0 flex-col">
-          <span className="flex items-center gap-1.5">
-            <span className="text-lg font-extrabold tracking-tight text-[#1A365D] sm:text-xl">
-              Haqooq
-            </span>
-            <span className="rounded border border-[#C5A880]/30 bg-[#F7F4EF] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#8C6D3B] sm:text-[11px]">
-              Legal
-            </span>
-          </span>
-          <span className="hidden text-[11px] font-medium text-slate-400 sm:block">
-            Empowering Your Legal Rights
-          </span>
+        <span className="text-lg font-black tracking-tight text-[#1A365D] sm:text-xl">
+          Haqooq<span className="text-[#C5A880]">.Online</span>
         </span>
       </button>
 

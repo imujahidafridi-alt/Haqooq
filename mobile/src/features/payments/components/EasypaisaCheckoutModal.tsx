@@ -6,8 +6,7 @@ import { KeyboardAwareScrollView, KeyboardAwareTextInput } from '../../../compon
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
 import { uploadFile } from '../../../services/blobService';
-import { collection, addDoc, query, where, getDocs } from 'firebase/firestore';
-import { db } from '../../../services/firebaseConfig';
+import { auth } from '../../../services/firebaseConfig';
 import { Colors } from '../../../utils/Colors';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -111,19 +110,6 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({ isVisible, onClose, pl
 
     setIsSubmitting(true);
     try {
-      // Duplicate transaction prevention (Client-Side Check scoped to current user to respect Firestore security rules)
-      const duplicateQuery = query(
-        collection(db, 'credit_purchases'),
-        where('lawyerId', '==', user.id),
-        where('transactionId', '==', transactionId.trim())
-      );
-      const duplicateSnap = await getDocs(duplicateQuery);
-      if (!duplicateSnap.empty) {
-        Alert.alert('Duplicate Transaction ID', 'You have already submitted a request with this Transaction ID / Reference Number.');
-        setIsSubmitting(false);
-        return;
-      }
-
       // Upload image to Firebase Storage if selected (Structured user-scoped path)
       let downloadUrl = '';
       if (imageUri) {
@@ -139,33 +125,14 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({ isVisible, onClose, pl
           ? 'professional' 
           : 'elite';
 
-      // Create request in Firestore (strictly with status: 'pending')
-      await addDoc(collection(db, 'credit_purchases'), {
-        lawyerId: user.id,
-        packageId,
-        planName,
-        credits,
-        amount,
-        senderTitle: senderTitle.trim(),
-        senderNumber: senderNumber.trim(),
-        transactionId: transactionId.trim(),
-        transactionAmount: enteredAmount,
-        transactionDateTime: transactionDateTime.trim(),
-        proofUrl: downloadUrl || null,
-        status: 'pending',
-        createdAt: new Date().toISOString()
+      if (!auth.currentUser) throw new Error('Please sign in again.');
+      const response = await fetch(`${(process.env.EXPO_PUBLIC_PROPOSAL_API_URL || 'https://www.haqooq.online').replace(/\/+$/, '')}/api/submit-credit-purchase`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await auth.currentUser.getIdToken()}` },
+        body: JSON.stringify({ packageId, senderTitle, senderNumber, transactionId, transactionAmount: enteredAmount, transactionDateTime, proofUrl: downloadUrl || null }),
       });
-
-      // Save a local verification notification log
-      await addDoc(collection(db, 'notifications'), {
-        userId: user.id,
-        title: 'Transaction Submitted',
-        body: `Your request for ${planName} (PKR ${amount}) is pending admin verification.`,
-        message: `Your request for ${planName} (PKR ${amount}) is pending admin verification.`,
-        read: false,
-        status: 'pending',
-        createdAt: new Date().toISOString()
-      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Could not submit your payment request.');
 
       Alert.alert('Request Submitted', 'Your payment proof has been submitted. The admin will verify and assign your credits shortly.');
       onClose();

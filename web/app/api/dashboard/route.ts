@@ -31,7 +31,7 @@ export const GET = async (request: Request) => {
     adminDb.collection('cases').where('status', '==', 'active').count().get(),
     adminDb.collection('cases').where('status', '==', 'closed').count().get(),
     adminDb.collection('reports').where('status', '==', 'pending').count().get(),
-    adminDb.collection('transactions').aggregate({ revenue: AggregateField.sum('amount') }).get(),
+    adminDb.collection('transactions').where('type', '==', 'credit_purchase').where('status', '==', 'completed').aggregate({ revenue: AggregateField.sum('amount') }).get(),
     adminDb.collection('audit_logs').orderBy('timestamp', 'desc').limit(5).get(),
     adminDb.collection('users').where('role', '==', 'lawyer').limit(5).get()
   ]);

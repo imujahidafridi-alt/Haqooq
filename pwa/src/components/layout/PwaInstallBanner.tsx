@@ -1,92 +1,75 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { Button } from '../common/Button';
 
+interface InstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
 export const PwaInstallBanner: React.FC = () => {
-  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+  const [prompt, setPrompt] = useState<InstallPromptEvent | null>(null);
   const [showBanner, setShowBanner] = useState(false);
   const [isIos, setIsIos] = useState(false);
 
   useEffect(() => {
-    // Check if dismissed before
-    const isDismissed = localStorage.getItem('haqooq_pwa_banner_dismissed');
-    if (isDismissed) return;
+    const standalone = (navigator as Navigator & { standalone?: boolean }).standalone || window.matchMedia('(display-mode: standalone)').matches;
+    if (standalone) return;
 
-    // Detect iOS Safari
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    const isIosDevice = /iphone|ipad|ipod/.test(userAgent);
-    const isStandalone = (window.navigator as any).standalone || window.matchMedia('(display-mode: standalone)').matches;
-
-    if (isIosDevice && !isStandalone) {
+    let dismissed = false;
+    try { dismissed = sessionStorage.getItem('haqooq_install_dismissed') === 'true'; } catch { /* Storage may be unavailable. */ }
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (ios) {
       setIsIos(true);
-      setShowBanner(true);
-      return;
+      if (!dismissed) setShowBanner(true);
     }
 
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
-      setShowBanner(true);
+    const handlePrompt = (event: Event) => {
+      event.preventDefault();
+      setPrompt(event as InstallPromptEvent);
+      if (!dismissed) setShowBanner(true);
     };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+    const handleInstalled = () => { setPrompt(null); setShowBanner(false); };
+    window.addEventListener('beforeinstallprompt', handlePrompt);
+    window.addEventListener('appinstalled', handleInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handlePrompt);
+      window.removeEventListener('appinstalled', handleInstalled);
+    };
   }, []);
 
-  const handleInstallClick = async () => {
-    if (!deferredPrompt) return;
-    deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === 'accepted') {
-      setShowBanner(false);
+  const handleInstall = async () => {
+    if (!prompt) return;
+    try {
+      await prompt.prompt();
+      const choice = await prompt.userChoice;
+      if (choice.outcome === 'accepted') setShowBanner(false);
+    } catch {
+      // The browser can withdraw an installation prompt; its own install menu remains available.
+    } finally {
+      setPrompt(null);
     }
-    setDeferredPrompt(null);
   };
 
-  const handleDismiss = () => {
+  const dismiss = () => {
     setShowBanner(false);
-    localStorage.setItem('haqooq_pwa_banner_dismissed', 'true');
+    try { sessionStorage.setItem('haqooq_install_dismissed', 'true'); } catch { /* Dismiss for this view. */ }
   };
 
   if (!showBanner) return null;
-
   return (
-    <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between gap-3 border-b border-slate-800 text-xs sm:text-sm z-50">
-      <div className="flex items-center gap-3">
-        <img
-          src="/icon.png"
-          alt="App Icon"
-          className="w-8 h-8 rounded-lg shrink-0 object-contain shadow-xs"
-        />
-        <div>
-          <div className="font-bold tracking-tight text-slate-100">Install Haqooq PWA</div>
-          <div className="text-slate-400 text-xs hidden sm:block">
-            {isIos
-              ? 'Tap the Share icon & select "Add to Home Screen"'
-              : 'Install on your desktop or home screen for fast, offline legal consultation access.'}
-          </div>
+    <aside aria-label="Install Haqooq" className="relative z-50 flex shrink-0 items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3 text-white">
+      <div className="flex min-w-0 items-center gap-3">
+        <img src="/favicon.png" alt="" className="h-9 w-9 shrink-0 rounded-lg object-contain" />
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-slate-100">Install Haqooq</p>
+          <p className="text-xs leading-5 text-slate-300">{isIos ? 'In Safari, tap Share, then Add to Home Screen. Enable Open as Web App if shown.' : 'Add Haqooq to your home screen or desktop for quick access.'}</p>
         </div>
       </div>
-
-      <div className="flex items-center gap-2 shrink-0">
-        {!isIos && deferredPrompt && (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={handleInstallClick}
-            leftIcon={<Download size={14} />}
-          >
-            Install
-          </Button>
-        )}
-        <button
-          onClick={handleDismiss}
-          className="text-slate-400 hover:text-white p-1 rounded-md transition-colors cursor-pointer"
-          aria-label="Dismiss banner"
-        >
-          <X size={18} />
-        </button>
+      <div className="flex shrink-0 items-center gap-2">
+        {!isIos && prompt && <Button size="sm" variant="secondary" onClick={handleInstall} leftIcon={<Download size={14} />}>Install</Button>}
+        <button type="button" onClick={dismiss} className="rounded-md p-1 text-slate-400 hover:text-white" aria-label="Dismiss installation instructions"><X size={18} /></button>
       </div>
-    </div>
+    </aside>
   );
 };

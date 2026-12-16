@@ -1,44 +1,12 @@
-import { doc, writeBatch } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth } from '../lib/firebase';
 
-/**
- * Submits a lawyer rating and review for a closed case.
- * Security & Data Integrity:
- * - Writes review record to '/reviews' collection conforming to firestore.rules.
- * - Marks case as rated on '/cases/{caseId}' (client-owned document).
- * - Lawyer aggregate rating computation is handled server-side by onReviewCreated Cloud Function,
- *   preventing client-side permission denial or score tampering.
- */
-export const submitLawyerRating = async (
-  caseId: string,
-  lawyerId: string,
-  clientId: string,
-  rating: number,
-  reviewText: string
-): Promise<void> => {
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-    throw new Error('Rating must be between 1 and 5 stars.');
-  }
-
-  const batch = writeBatch(db);
-
-  // 1. Create review document conforming to firestore.rules
-  const reviewRef = doc(db, 'reviews', caseId);
-  const newReview = {
-    caseId,
-    lawyerId,
-    clientId,
-    rating,
-    reviewText: reviewText?.trim() || '',
-    createdAt: Date.now()
-  };
-  batch.set(reviewRef, newReview);
-
-  // 2. Mark case as rated (client owns the case document)
-  const caseRef = doc(db, 'cases', caseId);
-  batch.update(caseRef, {
-    hasBeenRated: true
+export const submitLawyerRating = async (caseId: string, _lawyerId: string, _clientId: string, rating: number, reviewText: string): Promise<void> => {
+  if (!auth.currentUser) throw new Error('Please sign in again.');
+  const response = await fetch(`${''}/api/submit-rating`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await auth.currentUser.getIdToken()}` },
+    body: JSON.stringify({ caseId, rating, reviewText: reviewText?.trim() || '' }),
   });
-
-  await batch.commit();
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Could not submit your review.');
 };

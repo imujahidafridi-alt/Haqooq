@@ -5,6 +5,7 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
 import { ProposalSubmitModal } from './ProposalSubmitModal';
+import { ReportModal } from '../shared/ReportModal';
 import { getOpenCases, getLawyerBiddedCaseIds } from '../../services/marketplaceService';
 import { LegalCase } from '../../types/models';
 import { CANONICAL_PRACTICE_AREAS, CITIES } from '../../constants/legalDomains';
@@ -118,6 +119,7 @@ export const CaseFeedView: React.FC = () => {
 
   // Modals
   const [proposalCase, setProposalCase] = useState<LegalCase | null>(null);
+  const [reportCase, setReportCase] = useState<LegalCase | null>(null);
   const [briefCase, setBriefCase] = useState<LegalCase | null>(null);
 
   const isVerified = user?.status === 'verified';
@@ -480,6 +482,7 @@ export const CaseFeedView: React.FC = () => {
 
                   {/* Footer */}
                   <div className="px-5 py-4 border-t border-slate-100 flex items-center justify-between gap-3">
+                    <button type="button" onClick={() => setReportCase(item)} className="text-xs font-medium text-slate-500 hover:text-rose-700">Report case</button>
                     <span className="text-[11px] font-medium text-slate-400">
                       {hasBidded ? 'You have sent a proposal' : '1 credit to send'}
                     </span>
@@ -519,6 +522,8 @@ export const CaseFeedView: React.FC = () => {
           )}
         </>
       )}
+
+      {reportCase && <ReportModal isOpen onClose={() => setReportCase(null)} entityId={reportCase.id} entityType="case" entityTitle={reportCase.title} />}
 
       {/* Proposal submit modal */}
       {proposalCase && (

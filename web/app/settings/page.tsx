@@ -92,7 +92,7 @@ export default function SettingsPage() {
                       {maintenanceMode ? 'Disable Maintenance' : 'Activate Maintenance'}
                     </Button>
                     <span className="text-xs text-slate-500 font-mono">
-                      Current: {maintenanceMode ? 'LOCKED' : 'ACTIVE'}
+                      Saved setting: {maintenanceMode ? 'enabled' : 'disabled'} (not enforced in the apps)
                     </span>
                   </div>
                 </div>

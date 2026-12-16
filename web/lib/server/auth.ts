@@ -10,7 +10,7 @@ export const verifyAdminRequest = async (request: NextRequest) => {
   const token = authorization.split(' ')[1];
   if (!token) return null;
 
-  const decoded = await getAdminAuth().verifyIdToken(token).catch(() => null);
+  const decoded = await getAdminAuth().verifyIdToken(token, true).catch(() => null);
   if (!decoded?.uid) return null;
 
   const userDoc = await getAdminDb().collection('users').doc(decoded.uid).get();

@@ -1,24 +1,28 @@
 "use client";
 
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PageShell } from '@/components/layout/PageShell';
 import { apiFetch } from '@/lib/api';
 import { DataTable } from '@/components/ui/DataTable';
 import { Badge } from '@/components/ui/Badge';
 import { formatCurrency } from '@/utils/format';
 import { LegalCase } from '@/types';
+import toast from 'react-hot-toast';
 
 const columns = [
   { header: 'Title', accessorKey: 'title' },
   { header: 'Client', accessorKey: 'clientName' },
   { header: 'Category', accessorKey: 'category' },
   { header: 'Status', accessorKey: 'status' },
-  { header: 'Budget', accessorKey: 'budget' }
+  { header: 'Budget', accessorKey: 'budget' },
+  { header: 'Actions', accessorKey: 'actions' }
 ];
 
 export default function CasesPage() {
   const [search, setSearch] = useState('');
+  const queryClient = useQueryClient();
+  const restore = useMutation({ mutationFn: ({ caseId, reason }: { caseId: string; reason: string }) => apiFetch('/api/cases', { method: 'PATCH', body: JSON.stringify({ caseId, reason }) }), onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['cases'] }); toast.success('Case restored.'); }, onError: (error: Error) => toast.error(error.message) });
   const { data, isLoading } = useQuery<LegalCase[]>({
     queryKey: ['cases'],
     queryFn: async () => apiFetch('/api/cases')
@@ -59,7 +63,8 @@ export default function CasesPage() {
               data={filteredCases.map((item) => ({
                 ...item,
                 status: <Badge label={item.status} variant={item.status === 'open' ? 'info' : item.status === 'active' ? 'success' : 'default'} />,
-                budget: item.budget ? formatCurrency(item.budget) : '—'
+                budget: item.budget ? formatCurrency(item.budget) : '—',
+                actions: item.status === 'hidden' ? <button className="text-sm font-medium text-brand-400 hover:underline" disabled={restore.isPending} onClick={() => { const reason = window.prompt('Reason for restoring this case:'); if (reason?.trim()) restore.mutate({ caseId: item.id, reason: reason.trim() }); }}>Restore</button> : null
               }))}
             />
           )}

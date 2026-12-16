@@ -32,7 +32,7 @@ export interface LegalCase {
   description: string;
   category: string;
   budget?: number;
-  status: 'open' | 'active' | 'closed';
+  status: 'open' | 'active' | 'closed' | 'hidden';
   hasBeenRated?: boolean;
   timeline: Array<{ id: string; title: string; date: number; description?: string }>;
   createdAt: number;
@@ -53,7 +53,7 @@ export interface Transaction {
   id: string;
   userId: string;
   amount: number;
-  type: 'premium_profile' | 'bidding_credits';
+  type: 'premium_profile' | 'bidding_credits' | 'credit_purchase' | 'bid_submission' | 'bid_refund';
   metadata?: Record<string, any>;
   status: 'completed' | 'failed' | 'pending';
   timestamp: number;

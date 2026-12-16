@@ -1,6 +1,5 @@
 import { collection, addDoc, updateDoc, doc, getDocs, query, where, arrayUnion } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
-import { db, auth, functions } from '../lib/firebase';
+import { db, auth } from '../lib/firebase';
 import { LegalCase, CaseProposal, CourtLevel, UrgencyLevel, BudgetType } from '../types/models';
 import { postCaseInputSchema } from '../types/schemas';
 
@@ -88,21 +87,17 @@ export const getProposalsForCase = async (caseId: string): Promise<CaseProposal[
 };
 
 export const acceptProposal = async (proposalId: string, caseId: string, _lawyerId: string, _clientId: string, _agreedAmount = 0) => {
-  const accept = httpsCallable(functions, 'acceptCaseProposal');
-  await accept({ proposalId, caseId });
+  if (!auth.currentUser) throw new Error('Please sign in again.');
+  const response = await fetch('/api/accept-proposal', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await auth.currentUser.getIdToken()}` }, body: JSON.stringify({ proposalId, caseId }) });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.message || 'Unable to accept the proposal.');
 };
 
-export const closeCase = async (caseId: string, closedBy: string) => {
-  const caseRef = doc(db, 'cases', caseId);
-  const timelineUpdate = {
-    id: Date.now().toString(),
-    title: 'Case Closed',
-    date: Date.now(),
-    description: `This case was officially closed by the ${closedBy}.`
-  };
-
-  await updateDoc(caseRef, {
-    status: 'closed',
-    timeline: arrayUnion(timelineUpdate)
-  });
+export const updateCase = async (caseId: string, action: 'milestone' | 'close', title = '', description = '') => {
+  if (!auth.currentUser) throw new Error('Please sign in again.');
+  const response = await fetch('/api/update-case', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await auth.currentUser.getIdToken()}` }, body: JSON.stringify({ caseId, action, title, description }) });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Could not update this case.');
 };
+
+export const closeCase = async (caseId: string, _closedBy: string) => updateCase(caseId, 'close');

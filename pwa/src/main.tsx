@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from './App';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { PwaInstallBanner } from './components/layout/PwaInstallBanner';
 import './styles/tokens.css';
 import './styles/globals.css';
 
@@ -35,6 +36,7 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
+        <PwaInstallBanner />
         <App />
       </QueryClientProvider>
     </ErrorBoundary>

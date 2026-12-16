@@ -38,13 +38,27 @@ export const GET = async (request: Request) => {
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const db = getAdminDb();
-  const snapshot = await db
-    .collection('credit_purchases')
-    .orderBy('createdAt', 'desc')
-    .limit(200)
-    .get();
+  const params = new URL(request.url).searchParams;
+  const cursor = params.get('cursor');
+  const status = params.get('status');
+  if (status && !['pending', 'approved', 'rejected'].includes(status)) return NextResponse.json({ error: 'Invalid status.' }, { status: 400 });
+  if (cursor && (cursor.includes('/') || cursor.length > 300)) return NextResponse.json({ error: 'Invalid cursor.' }, { status: 400 });
+  let query = db.collection('credit_purchases').orderBy('createdAt', 'desc');
+  if (status) query = query.where('status', '==', status);
+  if (cursor) {
+    const previous = await db.collection('credit_purchases').doc(cursor).get();
+    if (!previous.exists) return NextResponse.json({ error: 'The previous page is no longer available.' }, { status: 400 });
+    query = query.startAfter(previous);
+  }
+  const [snapshot, total, pending, approved, rejected] = await Promise.all([
+    query.limit(51).get(), db.collection('credit_purchases').count().get(),
+    db.collection('credit_purchases').where('status', '==', 'pending').count().get(),
+    db.collection('credit_purchases').where('status', '==', 'approved').count().get(),
+    db.collection('credit_purchases').where('status', '==', 'rejected').count().get(),
+  ]);
 
-  const requests = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+  const page = snapshot.docs.slice(0, 50);
+  const requests = page.map((doc) => ({ id: doc.id, ...doc.data() }));
 
   const requestsWithLawyers = await Promise.all(
     requests.map(async (req: any) => {
@@ -71,7 +85,7 @@ export const GET = async (request: Request) => {
     })
   );
 
-  return NextResponse.json(requestsWithLawyers);
+  return NextResponse.json({ requests: requestsWithLawyers, nextCursor: snapshot.size > 50 ? page[page.length - 1].id : null, stats: { total: total.data().count, pending: pending.data().count, approved: approved.data().count, rejected: rejected.data().count } });
 };
 
 const PACKAGE_CATALOG: Record<string, { credits: number; amount: number; planName: string }> = {
@@ -85,7 +99,7 @@ export const POST = async (request: Request) => {
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { requestId, action, rejectionReason } = await request.json();
-  if (!requestId || !action) return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
+  if (typeof requestId !== 'string' || !requestId || requestId.includes('/') || !['approve', 'reject'].includes(action) || (action === 'reject' && (typeof rejectionReason !== 'string' || !rejectionReason.trim() || rejectionReason.length > 2000))) return NextResponse.json({ error: 'Choose a valid action and provide a reason for rejection.' }, { status: 400 });
 
   const db = getAdminDb();
   const docRef = db.collection('credit_purchases').doc(requestId);
@@ -118,6 +132,10 @@ export const POST = async (request: Request) => {
       let pushBody = '';
 
       if (action === 'approve') {
+        const lawyer = await transaction.get(userRef);
+        if (!lawyer.exists || lawyer.get('role') !== 'lawyer' || lawyer.get('status') === 'suspended' || lawyer.get('accountState') === 'deletion_pending' || lawyer.get('accountState') === 'deleted') {
+          throw new Error('This lawyer account is unavailable. The purchase cannot be approved.');
+        }
         // Authoritative resolution: never trust client-submitted credits or amount
         const packageKey = String(data.packageId || data.planName || '').toLowerCase().replace(/ pack$/, '').trim();
         const matchedPackage = PACKAGE_CATALOG[packageKey];
@@ -154,6 +172,7 @@ export const POST = async (request: Request) => {
           userId: lawyerId,
           amount: verifiedAmount,
           type: 'credit_purchase',
+          creditsAdded: creditsToAdd,
           operationId: requestId,
           status: 'completed',
           timestamp: new Date().toISOString()
@@ -187,7 +206,7 @@ export const POST = async (request: Request) => {
 
         return { success: true, lawyerId, pushTitle, pushBody };
       } else if (action === 'reject') {
-        const reason = rejectionReason || 'No reason provided';
+        const reason = rejectionReason.trim();
 
         // 1. Update purchase request
         transaction.update(docRef, { 

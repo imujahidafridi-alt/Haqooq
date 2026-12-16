@@ -8,10 +8,31 @@ import { DataTable } from '@/components/ui/DataTable';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { UserProfile } from '@/types';
-import { Eye, ShieldCheck, UserCheck, UserMinus, FileText, X, ExternalLink, ShieldAlert, Award, Phone, Calendar } from 'lucide-react';
+import { Eye, ShieldCheck, UserCheck, UserMinus, FileText, X, ExternalLink, ShieldAlert, Award, Clock, Mail, Phone } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const EMPTY_USERS: UserProfile[] = [];
+
+function Detail({ label, value, className = '' }: { label: string; value?: React.ReactNode; className?: string }) {
+  return <div className={`min-w-0 ${className}`}><dt className="text-xs font-medium text-slate-400">{label}</dt><dd className="mt-1.5 break-words text-sm leading-5 text-slate-100">{value || <span className="text-slate-500">Not provided</span>}</dd></div>;
+}
+
+function formatDate(value: unknown, withTime = false) {
+  if (!value || (typeof value !== 'string' && typeof value !== 'number')) return 'Not provided';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Not provided';
+  return withTime ? date.toLocaleString() : date.toLocaleDateString();
+}
+
+function statusLabel(status: string) {
+  return status.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
+}
+
+function statusStyle(status: string) {
+  if (status === 'verified') return 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300';
+  if (status === 'rejected' || status === 'suspended') return 'border-rose-400/20 bg-rose-400/10 text-rose-300';
+  return 'border-amber-400/20 bg-amber-400/10 text-amber-200';
+}
 
 export default function UsersPage() {
   const queryClient = useQueryClient();
@@ -243,227 +264,101 @@ export default function UsersPage() {
         </div>
       </div>
 
-      {/* User Details Modal */}
       {selectedUser && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Governance Review User Details"
-        >
-          {/* Backdrop click dismissal */}
-          <div 
-            className="fixed inset-0" 
-            onClick={() => {
-              setSelectedUser(null);
-              setShowReasonInput(null);
-            }} 
-            aria-hidden="true" 
-          />
-          <div className="relative w-full max-w-2xl rounded-3xl border border-slate-800 bg-slate-900 p-6 text-left shadow-2xl overflow-y-auto max-h-[90vh]">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-5">
-              <div>
-                <h3 className="text-xl font-bold text-white flex items-center gap-2">
-                  <ShieldCheck className="h-5 w-5 text-brand-400" />
-                  Governance Review
-                </h3>
-                <p className="text-xs text-slate-400 mt-1">UID: {selectedUser.id}</p>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-0 backdrop-blur-sm sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="review-title">
+          <div className="absolute inset-0" onClick={() => { setSelectedUser(null); setShowReasonInput(null); }} aria-hidden="true" />
+          <div className="relative flex max-h-[95dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl border border-slate-700/70 bg-slate-900 text-left shadow-2xl sm:max-h-[90vh] sm:rounded-3xl">
+            <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-800 px-5 py-5 sm:px-8">
+              <div className="min-w-0">
+                <p className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-brand-400"><ShieldCheck className="h-4 w-4" /> User management</p>
+                <h3 id="review-title" className="text-xl font-bold text-white sm:text-2xl">{selectedUser.role === 'lawyer' ? 'Lawyer verification' : 'Account review'}</h3>
+                <p className="mt-1 text-sm text-slate-400">Review account details and verification information.</p>
               </div>
-              <button
-                onClick={() => {
-                  setSelectedUser(null);
-                  setShowReasonInput(null);
-                }}
-                aria-label="Close user review modal"
-                className="rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-              >
-                <X className="h-6 w-6" />
-              </button>
-            </div>
+              <button onClick={() => { setSelectedUser(null); setShowReasonInput(null); }} aria-label="Close user review" className="rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"><X className="h-5 w-5" /></button>
+            </header>
 
-            <div className="space-y-6">
-              {/* Profile Overview */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 grid grid-cols-2 gap-4">
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-brand-400 flex items-center gap-1 mb-2">
-                    <UserCheck className="h-3.5 w-3.5" />
-                    Account Info
-                  </h4>
-                  <p className="text-sm font-semibold text-white">{selectedUser.displayName || 'Unnamed User'}</p>
-                  <p className="text-xs text-slate-400">{selectedUser.email || 'N/A'}</p>
-                  {selectedUser.whatsapp && <p className="text-xs text-slate-400 mt-1">WhatsApp: {selectedUser.whatsapp}</p>}
-                  {selectedUser.phone && (
-                    <p className="text-xs text-slate-400 flex items-center gap-1 mt-1">
-                      <Phone className="h-3 w-3" />
-                      {selectedUser.phone}
-                    </p>
-                  )}
+            <div className="space-y-5 overflow-y-auto px-5 py-6 sm:px-8">
+              <section className="rounded-2xl border border-slate-700/70 bg-slate-950/50 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <h4 className="break-words text-lg font-semibold text-white">{selectedUser.displayName || 'Unnamed user'}</h4>
+                    <p className="mt-1 text-sm capitalize text-slate-400">{selectedUser.role} account <span className="mx-1 text-slate-600">?</span> Joined {formatDate(selectedUser.createdAt)}</p>
+                  </div>
+                  <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${statusStyle(selectedUser.status)}`}>{statusLabel(selectedUser.status)}</span>
                 </div>
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-brand-400 flex items-center gap-1 mb-2">
-                    <ShieldAlert className="h-3.5 w-3.5" />
-                    Security Details
-                  </h4>
-                  <p className="text-sm font-semibold text-white capitalize">Role: {selectedUser.role}</p>
-                  <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
-                    Status: <Badge label={selectedUser.status} variant={selectedUser.status === 'verified' ? 'success' : selectedUser.status === 'pending' ? 'warning' : 'danger'} />
-                  </p>
-                  <p className="text-xs text-slate-500 flex items-center gap-1 mt-2">
-                    <Calendar className="h-3 w-3" />
-                    Joined: {new Date(selectedUser.createdAt).toLocaleDateString()}
-                  </p>
-                </div>
-              </div>
+                <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-4 border-t border-slate-800 pt-5 sm:grid-cols-2 lg:grid-cols-3">
+                  <Detail label="Email" value={selectedUser.email && <span className="flex items-start gap-2"><Mail className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />{selectedUser.email}</span>} />
+                  <Detail label="Phone" value={selectedUser.phone && <span className="flex items-start gap-2"><Phone className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />{selectedUser.phone}</span>} />
+                  <Detail label="WhatsApp" value={selectedUser.whatsapp} />
+                  <Detail label="User ID" value={<span className="font-mono text-xs text-slate-400">{selectedUser.id}</span>} className="sm:col-span-2 lg:col-span-3" />
+                </dl>
+              </section>
 
-              {/* Specializations & Lawyer Data (if lawyer) */}
               {selectedUser.role === 'lawyer' && (
-                <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 space-y-4">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-brand-400 flex items-center gap-1">
-                    <Award className="h-3.5 w-3.5" />
-                    Professional Credentials
-                  </h4>
-                  <div className="grid grid-cols-2 gap-4 text-sm">
-                    <div><span className="text-slate-400 block text-xs">Bar Council</span><span className="text-white">{application?.barCouncil || selectedUser.barCouncil || 'Not provided'}</span></div>
-                    <div><span className="text-slate-400 block text-xs">Enrollment / license number</span><span className="text-white">{application?.licenseNumber || selectedUser.licenseNumber || 'Not provided'}</span></div>
-                    <div>
-                      <span className="text-slate-400 block text-xs">Specializations</span>
-                      <span className="text-white font-semibold">{selectedUser.specialization?.join(', ') || 'None Listed'}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-400 block text-xs">Professional Experience (Self-reported)</span>
-                      <span className="text-white font-semibold whitespace-pre-wrap">
-                        {selectedUser.professionalExperience || 'None listed'}
-                      </span>
-                    </div>
+                <section className="rounded-2xl border border-slate-700/70 bg-slate-950/50 p-5">
+                  <div className="flex items-start gap-3"><span className="rounded-xl bg-brand-500/10 p-2 text-brand-400"><Award className="h-5 w-5" /></span><div><h4 className="font-semibold text-white">License and professional details</h4><p className="mt-1 text-xs leading-5 text-slate-400">Compare these details with the submitted document and Bar Council records.</p></div></div>
+                  {applicationLoading && <p className="mt-5 text-sm text-slate-400">Loading verification application?</p>}
+                  {applicationError && <p className="mt-5 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-sm text-rose-300">Could not load the verification application. Close this window and try again.</p>}
+                  <dl className="mt-5 grid grid-cols-1 gap-x-8 gap-y-5 border-t border-slate-800 pt-5 sm:grid-cols-2">
+                    <Detail label="Name on license" value={application?.fullName} />
+                    <Detail label="Enrollment / license number" value={application?.licenseNumber || selectedUser.licenseNumber} />
+                    <Detail label="Bar Council" value={application?.barCouncil || selectedUser.barCouncil} />
+                    <Detail label="Court level" value={application?.courtLevel && <span className="capitalize">{application.courtLevel.replaceAll('_', ' ')}</span>} />
+                    <Detail label="Enrollment date" value={application?.enrollmentDate ? formatDate(application.enrollmentDate) : undefined} />
+                    <Detail label="Expiry date" value={application?.expiryDate ? formatDate(application.expiryDate) : undefined} />
+                    <Detail label="Father?s or husband?s name" value={application?.relativeName} />
+                    <Detail label="Specializations" value={selectedUser.specialization?.join(', ')} />
+                    <Detail label="Professional experience (self-reported)" value={selectedUser.professionalExperience && <span className="whitespace-pre-wrap">{selectedUser.professionalExperience}</span>} className="sm:col-span-2" />
+                  </dl>
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-700 bg-slate-900/70 p-4">
+                    <div><p className="text-sm font-medium text-white">License document</p><p className="mt-1 text-xs text-slate-400">Open the uploaded certificate to inspect it.</p></div>
+                    {application?.documentUrl || selectedUser.credentialUrl ? <a href={application?.documentUrl || selectedUser.credentialUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl border border-brand-500/30 bg-brand-500/10 px-4 py-2.5 text-sm font-semibold text-brand-300 transition hover:bg-brand-500/20"><FileText className="h-4 w-4" /> View document <ExternalLink className="h-3.5 w-3.5" /></a> : <span className="text-sm text-slate-500">No document uploaded</span>}
                   </div>
-
-                  {applicationLoading && <p className="text-slate-400 text-sm">Loading application?</p>}
-                  {applicationError && <p className="text-rose-400 text-sm">Could not load the verification application.</p>}
-                  {application && <div className="grid grid-cols-2 gap-4 text-sm text-slate-300">
-                    <div>License name: {application.fullName}</div><div>Court level: {application.courtLevel?.replaceAll('_', ' ')}</div>
-                    <div>Enrollment date: {application.enrollmentDate || 'Not provided'}</div><div>Expiry date: {application.expiryDate || 'Not provided'}</div>
-                    <div>Father?s or husband?s name: {application.relativeName || 'Not provided'}</div>
-                    <div>Submitted: {application.submittedAt ? new Date(application.submittedAt).toLocaleString() : 'Unknown'}</div>
-                    {application.reviewedAt && <div>Reviewed: {new Date(application.reviewedAt).toLocaleString()} by {application.reviewedBy}</div>}
-                    {application.verificationSource && <div>Source: {application.verificationSource}</div>}
-                    {application.reviewNotes && <div>Notes: {application.reviewNotes}</div>}
-                    {application.reviewReason && <div>Decision reason: {application.reviewReason}</div>}
-                  </div>}
-                  <div className="border-t border-slate-850 pt-4">
-                    <span className="text-slate-400 block text-xs mb-2">Verification Attachment</span>
-                    {application?.documentUrl || selectedUser.credentialUrl ? (
-                      <a
-                        href={application?.documentUrl || selectedUser.credentialUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-2 rounded-xl bg-brand-500/10 border border-brand-500/20 px-4 py-2.5 text-xs text-brand-400 hover:bg-brand-500/20 transition font-bold"
-                      >
-                        <FileText className="h-4 w-4" />
-                        View Certificate of Practice
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    ) : (
-                      <p className="text-xs text-slate-500 italic">No practice certificate uploaded yet.</p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {applicationResponse?.history?.length > 0 && (
-                <section className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
-                  <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-brand-400">Verification history</h4>
-                  <ol className="space-y-3">
-                    {applicationResponse.history.map((event: Record<string, any>) => (
-                      <li key={event.id} className="border-l border-slate-700 pl-3 text-sm">
-                        <div className="flex flex-wrap items-baseline justify-between gap-2 text-slate-200">
-                          <span className="font-semibold capitalize">{String(event.type || 'verification update').replace(/_/g, ' ')}</span>
-                          <time className="text-xs text-slate-500">{event.createdAt ? new Date(event.createdAt).toLocaleString() : ''}</time>
-                        </div>
-                        {event.reason && <p className="mt-1 whitespace-pre-wrap text-slate-400">{event.reason}</p>}
-                        {event.actorId && <p className="mt-1 text-xs text-slate-500">Reviewer: {event.actorId}</p>}
-                      </li>
-                    ))}
-                  </ol>
                 </section>
               )}
 
-              {/* Reason Forms */}
-              {showReasonInput && (
-                <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 space-y-3">
-                  <label className="text-xs font-bold text-slate-300 block capitalize">
-                    Reason for {showReasonInput === 'reject' ? 'Credentials Rejection' : showReasonInput === 'more_info' ? 'Information Request' : 'Account Suspension'}
-                  </label>
-                  <textarea
-                    placeholder={`Provide a clear reason for the lawyer explaining this decision...`}
-                    rows={3}
-                    value={actionReason}
-                    onChange={(e) => setActionReason(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-850 rounded-xl px-4 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
-                  />
-                  <div className="flex justify-end gap-2">
-                    <Button variant="ghost" size="sm" onClick={() => setShowReasonInput(null)}>
-                      Cancel
-                    </Button>
-                    <Button 
-                      variant="danger" 
-                      size="sm" 
-                      onClick={() => handleActionSubmit(showReasonInput)}
-                      isLoading={actionMutation.isPending}
-                    >
-                      Confirm
-                    </Button>
-                  </div>
-                </div>
-              )}
+              {application && <section className="rounded-2xl border border-slate-700/70 bg-slate-950/50 p-5">
+                <div className="flex items-center gap-2"><Clock className="h-4 w-4 text-brand-400" /><h4 className="font-semibold text-white">Review details</h4></div>
+                <dl className="mt-4 grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
+                  <Detail label="Submitted" value={application.submittedAt ? formatDate(application.submittedAt, true) : undefined} />
+                  {application.reviewedAt && <Detail label="Reviewed" value={formatDate(application.reviewedAt, true)} />}
+                  {application.reviewedBy && <Detail label="Reviewer ID" value={<span className="font-mono text-xs text-slate-400">{application.reviewedBy}</span>} />}
+                  {application.verificationSource && <Detail label="Verification source" value={application.verificationSource} />}
+                  {application.reviewNotes && <Detail label="Review notes" value={<span className="whitespace-pre-wrap">{application.reviewNotes}</span>} className="sm:col-span-2" />}
+                  {application.reviewReason && <Detail label="Decision reason" value={<span className="whitespace-pre-wrap">{application.reviewReason}</span>} className="sm:col-span-2 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4" />}
+                </dl>
+              </section>}
 
-              {selectedUser.role === 'lawyer' && selectedUser.status === 'under_review' && <div className="space-y-2">
-                <label className="block text-sm text-slate-300">Bar Council source or contact used for verification</label>
-                <input value={verificationSource} onChange={e => setVerificationSource(e.target.value)} className="w-full rounded-xl bg-slate-800 p-3 text-white" placeholder="Council search or contact" />
-                <label className="block text-sm text-slate-300">Review notes (optional)</label>
-                <textarea value={reviewNotes} onChange={e => setReviewNotes(e.target.value)} className="w-full rounded-xl bg-slate-800 p-3 text-white" />
-              </div>}
-              {selectedUser.role === 'lawyer' && selectedUser.status === 'under_review' && (
-                <label className="flex items-start gap-2 text-sm text-slate-300">
-                  <input type="checkbox" checked={reviewConfirmed} onChange={e => setReviewConfirmed(e.target.checked)} />
-                  I checked the applicant?s identity and license with the relevant Bar Council.
-                </label>
-              )}
-              {/* Action Toolbar */}
-              {!showReasonInput && (
-                <div className="border-t border-slate-800 pt-5 flex justify-end gap-3">
-                  {selectedUser.role === 'lawyer' && ['pending', 'under_review', 'more_info'].includes(selectedUser.status) && (
-                    <>
-                      {selectedUser.status === 'under_review' && <Button variant="ghost" onClick={() => setShowReasonInput('more_info')}>Request more information</Button>}
-                      <Button variant="danger" onClick={() => setShowReasonInput('reject')} disabled={actionMutation.isPending}>
-                        <UserMinus className="h-4 w-4 mr-1.5" />
-                        Reject Credentials
-                      </Button>
-                      {selectedUser.status === 'under_review' && (
-                        <Button variant="primary" onClick={() => handleActionSubmit('verify')} disabled={applicationLoading || applicationError} isLoading={actionMutation.isPending}>
-                          <UserCheck className="h-4 w-4 mr-1.5" />
-                          Verify Lawyer
-                        </Button>
-                      )}
-                    </>
-                  )}
+              {applicationResponse?.history?.length > 0 && <section className="rounded-2xl border border-slate-700/70 bg-slate-950/50 p-5">
+                <h4 className="font-semibold text-white">Verification history</h4>
+                <ol className="mt-4 space-y-4">{applicationResponse.history.map((event: Record<string, any>) => <li key={event.id} className="border-l-2 border-slate-700 pl-4 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium capitalize text-slate-200">{String(event.type || 'verification update').replace(/_/g, ' ')}</span><time className="text-xs text-slate-400">{event.createdAt ? formatDate(event.createdAt, true) : ''}</time></div>{event.reason && <p className="mt-1 whitespace-pre-wrap text-slate-400">{event.reason}</p>}{event.actorId && <p className="mt-1 break-all text-xs text-slate-500">Actor ID: {event.actorId}</p>}</li>)}</ol>
+              </section>}
 
-                  {selectedUser.status === 'verified' && (
-                    <Button variant="danger" onClick={() => setShowReasonInput('suspend')} disabled={actionMutation.isPending}>
-                      <ShieldAlert className="h-4 w-4 mr-1.5" />
-                      Suspend Account
-                    </Button>
-                  )}
+              {showReasonInput && <section className="space-y-3 rounded-2xl border border-slate-700/70 bg-slate-950/50 p-5">
+                <label htmlFor="action-reason" className="block text-sm font-semibold text-white">{showReasonInput === 'reject' ? 'Reason for rejection' : showReasonInput === 'more_info' ? 'What information is needed?' : 'Reason for suspension'}</label>
+                <p className="text-xs text-slate-400">Provide a clear explanation for this decision.</p>
+                <textarea id="action-reason" placeholder="Enter a reason" rows={3} value={actionReason} onChange={e => setActionReason(e.target.value)} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-brand-500 focus:outline-none" />
+                <div className="flex flex-wrap justify-end gap-2"><Button variant="ghost" size="sm" onClick={() => setShowReasonInput(null)}>Cancel</Button><Button variant="danger" size="sm" onClick={() => handleActionSubmit(showReasonInput)} isLoading={actionMutation.isPending}>Confirm decision</Button></div>
+              </section>}
 
-                  {selectedUser.status === 'suspended' && (
-                    <Button variant="primary" onClick={() => handleActionSubmit('unsuspend')} isLoading={actionMutation.isPending}>
-                      <UserCheck className="h-4 w-4 mr-1.5" />
-                      Lift Suspension
-                    </Button>
-                  )}
-
-                </div>
-              )}
+              {selectedUser.role === 'lawyer' && selectedUser.status === 'under_review' && !showReasonInput && <section className="space-y-4 rounded-2xl border border-brand-500/20 bg-brand-500/5 p-5">
+                <div><h4 className="font-semibold text-white">Verification checklist</h4><p className="mt-1 text-xs leading-5 text-slate-400">Record how you verified the license before approving this lawyer.</p></div>
+                <div><label htmlFor="verification-source" className="mb-1.5 block text-sm text-slate-300">Bar Council source or contact <span className="text-rose-300">*</span></label><input id="verification-source" value={verificationSource} onChange={e => setVerificationSource(e.target.value)} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-brand-500 focus:outline-none" placeholder="Council search or contact" /></div>
+                <div><label htmlFor="review-notes" className="mb-1.5 block text-sm text-slate-300">Review notes <span className="text-slate-500">(optional)</span></label><textarea id="review-notes" rows={2} value={reviewNotes} onChange={e => setReviewNotes(e.target.value)} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white focus:border-brand-500 focus:outline-none" /></div>
+                <label className="flex items-start gap-3 text-sm leading-5 text-slate-300"><input type="checkbox" checked={reviewConfirmed} onChange={e => setReviewConfirmed(e.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-blue-500" />I checked the applicant?s identity and license with the relevant Bar Council.</label>
+              </section>}
             </div>
+
+            {!showReasonInput && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-800 bg-slate-900 px-5 py-4 sm:px-8">
+              <Button variant="ghost" onClick={() => { setSelectedUser(null); setShowReasonInput(null); }}>Close</Button>
+              {selectedUser.role === 'lawyer' && ['pending', 'under_review', 'more_info'].includes(selectedUser.status) && <>
+                {selectedUser.status === 'under_review' && <Button variant="ghost" onClick={() => setShowReasonInput('more_info')}>Request more information</Button>}
+                <Button variant="danger" onClick={() => setShowReasonInput('reject')} disabled={actionMutation.isPending}><UserMinus className="mr-1.5 h-4 w-4" />Reject credentials</Button>
+                {selectedUser.status === 'under_review' && <Button variant="primary" onClick={() => handleActionSubmit('verify')} disabled={applicationLoading || applicationError} isLoading={actionMutation.isPending}><UserCheck className="mr-1.5 h-4 w-4" />Verify lawyer</Button>}
+              </>}
+              {selectedUser.status === 'verified' && <Button variant="danger" onClick={() => setShowReasonInput('suspend')} disabled={actionMutation.isPending}><ShieldAlert className="mr-1.5 h-4 w-4" />Suspend account</Button>}
+              {selectedUser.status === 'suspended' && <Button variant="primary" onClick={() => handleActionSubmit('unsuspend')} isLoading={actionMutation.isPending}><UserCheck className="mr-1.5 h-4 w-4" />Lift suspension</Button>}
+            </footer>}
           </div>
         </div>
       )}

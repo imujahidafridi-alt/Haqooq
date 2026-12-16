@@ -4,8 +4,7 @@ import { useUIStore } from '../../store/uiStore';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
 import { Modal } from '../../components/common/Modal';
-import { db } from '../../lib/firebase';
-import { collection, addDoc, query, where, getDocs } from 'firebase/firestore';
+import { auth } from '../../lib/firebase';
 import { uploadFile } from '../../services/blobService';
 import { Copy, Check, Upload, Clock, AlertCircle } from 'lucide-react';
 import { SUPPORT_CONFIG } from '../../constants/supportConfig';
@@ -133,19 +132,6 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({
 
     setIsSubmitting(true);
     try {
-      // Duplicate transaction check
-      const duplicateQuery = query(
-        collection(db, 'credit_purchases'),
-        where('lawyerId', '==', user.id),
-        where('transactionId', '==', transactionId.trim())
-      );
-      const duplicateSnap = await getDocs(duplicateQuery);
-      if (!duplicateSnap.empty) {
-        setErrorMsg('You have already submitted a request with this Transaction ID.');
-        setIsSubmitting(false);
-        return;
-      }
-
       // Upload proof to Firebase Storage if provided
       let proofUrl = '';
       if (selectedFile) {
@@ -159,33 +145,14 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({
         ? 'professional'
         : 'elite';
 
-      // Write credit_purchase document
-      await addDoc(collection(db, 'credit_purchases'), {
-        lawyerId: user.id,
-        packageId,
-        planName,
-        credits,
-        amount,
-        senderTitle: senderTitle.trim(),
-        senderNumber: senderNumber.trim(),
-        transactionId: transactionId.trim(),
-        transactionAmount: enteredAmount,
-        transactionDateTime: transactionDateTime.trim(),
-        proofUrl: proofUrl || null,
-        status: 'pending',
-        createdAt: new Date().toISOString(),
+      if (!auth.currentUser) throw new Error('Please sign in again.');
+      const response = await fetch(`${''}/api/submit-credit-purchase`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await auth.currentUser.getIdToken()}` },
+        body: JSON.stringify({ packageId, senderTitle, senderNumber, transactionId, transactionAmount: enteredAmount, transactionDateTime, proofUrl: proofUrl || null }),
       });
-
-      // Verification notification log
-      await addDoc(collection(db, 'notifications'), {
-        userId: user.id,
-        title: 'Transaction Submitted',
-        body: `Your request for ${planName} (PKR ${amount}) is pending admin verification.`,
-        message: `Your request for ${planName} (PKR ${amount}) is pending admin verification.`,
-        read: false,
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Could not submit your payment request.');
 
       addToast('Payment submitted successfully! Admin will verify and credit your balance.', 'success');
       onClose();

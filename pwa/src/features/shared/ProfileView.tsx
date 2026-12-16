@@ -8,9 +8,8 @@ import { Avatar } from '../../components/common/Avatar';
 import { Badge } from '../../components/common/Badge';
 import { Modal } from '../../components/common/Modal';
 import { db, auth } from '../../lib/firebase';
-import { doc, getDoc, updateDoc, collection, query, where, getCountFromServer, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, updateDoc, collection, query, where, getCountFromServer } from 'firebase/firestore';
 import { uploadFile } from '../../services/blobService';
-import { deleteUser, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { authService } from '../../services/authService';
 import {
   CANONICAL_PRACTICE_AREAS,
@@ -255,17 +254,8 @@ export const ProfileView: React.FC = () => {
 
     setIsDeleting(true);
     try {
-      const currentUser = auth.currentUser;
-      if (currentUser) {
-        if (deletePassword && currentUser.email) {
-          const cred = EmailAuthProvider.credential(currentUser.email, deletePassword);
-          await reauthenticateWithCredential(currentUser, cred);
-        }
-        await deleteUser(currentUser);
-      }
-
-      await deleteDoc(doc(db, 'users', user.id));
-      addToast('Account and personal data removed successfully', 'info');
+      await authService.deleteUserAccount(deletePassword);
+      addToast('Your account has been deleted.', 'info');
       logout();
     } catch (err: any) {
       addToast(err.message || 'Failed to delete account. Please re-authenticate.', 'error');
@@ -706,9 +696,9 @@ export const ProfileView: React.FC = () => {
         <div className="flex flex-col gap-4">
           <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 text-xs text-rose-800 leading-relaxed">
             <strong className="block font-bold text-rose-900 mb-1">
-              Warning: Permanent Data Wipe
+              Account deletion
             </strong>
-            All your cases, proposals, active chats, and profile data will be permanently wiped according to our Privacy Policy and Google Play data deletion compliance.
+            Your sign-in and profile details will be removed, along with files in our current storage. Case, chat, transaction and older stored records may retain information. Contact support for data requests.
           </div>
 
           <p className="text-xs text-slate-700">

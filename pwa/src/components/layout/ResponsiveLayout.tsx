@@ -1,7 +1,6 @@
 import React from 'react';
 import { Header } from './Header';
 import { BottomModuleNav } from './BottomModuleNav';
-import { PwaInstallBanner } from './PwaInstallBanner';
 import { ToastContainer } from '../common/ToastContainer';
 
 interface ResponsiveLayoutProps {
@@ -10,8 +9,7 @@ interface ResponsiveLayoutProps {
 
 export const ResponsiveLayout: React.FC<ResponsiveLayoutProps> = ({ children }) => {
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[#F8FAFC] font-sans text-slate-900 antialiased">
-      <PwaInstallBanner />
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#F8FAFC] font-sans text-slate-900 antialiased">
       <Header />
 
       <div className="relative flex min-h-0 w-full flex-1 overflow-hidden">

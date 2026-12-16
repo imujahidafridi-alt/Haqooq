@@ -3,7 +3,7 @@ import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../../../services/firebaseConfig';
 import { LegalCase } from '../../../types/models';
 
-const PROPOSAL_API_URL = (process.env.EXPO_PUBLIC_PROPOSAL_API_URL || '').replace(/\/+$/, '');
+const PROPOSAL_API_URL = (process.env.EXPO_PUBLIC_PROPOSAL_API_URL || 'https://www.haqooq.online').replace(/\/+$/, '');
 
 export interface ProposalResult {
   success: boolean;

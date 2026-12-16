@@ -9,9 +9,9 @@ import { Input } from '../../components/common/Input';
 import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
-import { closeCase } from '../../services/caseService';
+import { closeCase, updateCase } from '../../services/caseService';
 import { LegalCase } from '../../types/models';
-import { collection, query, where, onSnapshot, doc, updateDoc, arrayUnion } from 'firebase/firestore';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { Users, MessageSquare, Plus, CheckCircle, Calendar, Flag } from 'lucide-react';
 
@@ -55,18 +55,7 @@ export const LawyerCasesView: React.FC = () => {
 
     setIsPostingMilestone(true);
     try {
-      const caseRef = doc(db, 'cases', selectedCaseForMilestone.id);
-      const newEvent = {
-        id: Date.now().toString(),
-        title: milestoneTitle.trim(),
-        description: milestoneDesc.trim(),
-        date: Date.now(),
-      };
-
-      await updateDoc(caseRef, {
-        timeline: arrayUnion(newEvent),
-        updatedAt: Date.now(),
-      });
+      await updateCase(selectedCaseForMilestone.id, 'milestone', milestoneTitle.trim(), milestoneDesc.trim());
 
       addToast(`Milestone "${milestoneTitle}" updated on client timeline!`, 'success');
       setSelectedCaseForMilestone(null);

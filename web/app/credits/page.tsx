@@ -14,6 +14,8 @@ import toast from 'react-hot-toast';
 export default function CreditsPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const cursor = cursors[cursors.length - 1];
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [selectedRequest, setSelectedRequest] = useState<any | null>(null);
   const [showRejectForm, setShowRejectForm] = useState(false);
@@ -42,10 +44,11 @@ export default function CreditsPage() {
     : selectedRequest?.proofUrl;
 
   // Fetch credit requests
-  const { data: requests = [], isLoading: isLoadingRequests } = useQuery<any[]>({
-    queryKey: ['credit_requests'],
-    queryFn: async () => apiFetch('/api/credit_requests')
+  const { data: requestPage, isLoading: isLoadingRequests, isError: requestsError, refetch: refetchRequests } = useQuery<{ requests: any[]; nextCursor: string | null; stats: { total: number; pending: number; approved: number; rejected: number } }>({
+    queryKey: ['credit_requests', statusFilter, cursor],
+    queryFn: async () => { const params = new URLSearchParams(); if (cursor) params.set('cursor', cursor); if (statusFilter !== 'all') params.set('status', statusFilter); return apiFetch(`/api/credit_requests?${params}`); }
   });
+  const requests = requestPage?.requests ?? [];
 
   // Fetch governance audit logs
   const { data: auditLogs = [], isLoading: isLoadingLogs } = useQuery<any[]>({
@@ -81,14 +84,7 @@ export default function CreditsPage() {
   });
 
   // Derived counts for stat cards
-  const stats = useMemo(() => {
-    return {
-      total: requests.length,
-      pending: requests.filter((r) => r.status === 'pending').length,
-      approved: requests.filter((r) => r.status === 'approved').length,
-      rejected: requests.filter((r) => r.status === 'rejected').length,
-    };
-  }, [requests]);
+  const stats = requestPage?.stats ?? { total: 0, pending: 0, approved: 0, rejected: 0 };
 
   // Filter requests
   const filteredRequests = useMemo(() => {
@@ -217,7 +213,7 @@ export default function CreditsPage() {
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search by Lawyer Name, Ref ID, Request ID..."
+                  placeholder="Search this page..."
                   className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
                 />
               </div>
@@ -227,7 +223,7 @@ export default function CreditsPage() {
                 {(['all', 'pending', 'approved', 'rejected'] as const).map((status) => (
                   <button
                     key={status}
-                    onClick={() => setStatusFilter(status)}
+                    onClick={() => { setStatusFilter(status); setCursors([null]); }}
                     className={`rounded-xl px-4 py-2 text-xs font-semibold capitalize transition ${
                       statusFilter === status
                         ? 'bg-brand-500 text-white shadow-sm'
@@ -243,6 +239,8 @@ export default function CreditsPage() {
             {/* Table */}
             {isLoadingRequests ? (
               <div className="h-80 animate-pulse rounded-3xl bg-slate-950/50" />
+            ) : requestsError ? (
+              <p className="rounded-xl border border-rose-900/50 p-4 text-sm text-rose-300">Could not load credit requests. <button className="underline" onClick={() => refetchRequests()}>Try again</button></p>
             ) : (
               <DataTable
                 columns={columns as any}
@@ -290,6 +288,7 @@ export default function CreditsPage() {
                 }))}
               />
             )}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-400"><span>Page {cursors.length} ? Search applies to this page</span><div className="flex gap-2"><Button variant="outline" size="sm" disabled={cursors.length === 1 || isLoadingRequests} onClick={() => setCursors(items => items.slice(0, -1))}>Previous</Button><Button variant="outline" size="sm" disabled={!requestPage?.nextCursor || isLoadingRequests} onClick={() => { if (requestPage?.nextCursor) setCursors(items => [...items, requestPage.nextCursor]); }}>Next</Button></div></div>
           </div>
         ) : (
           /* Governance Audit Logs Tab */

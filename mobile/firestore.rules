@@ -146,7 +146,7 @@ service cloud.firestore {
           )
         )
       ) || isAdmin();
-      allow delete: if isOwner(userId) || isAdmin();
+      allow delete: if isAdmin();
     }
 
     match /lawyer_verifications/{userId} {
@@ -213,17 +213,9 @@ service cloud.firestore {
           'createdAt',
           'status',
           'assignedLawyerId',
+          'hasBeenRated',
           'timeline'
         ])
-      ) || (
-        isActiveUser() && resource.data.status == 'active' &&
-        (resource.data.clientId == request.auth.uid || resource.data.assignedLawyerId == request.auth.uid) &&
-        request.resource.data.status == 'closed' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'timeline', 'updatedAt'])
-      ) || (
-        isVerifiedLawyer() && resource.data.status == 'active' &&
-        resource.data.assignedLawyerId == request.auth.uid &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['timeline', 'updatedAt'])
       ) || isAdmin();
 
       allow delete: if isAdmin();
@@ -284,7 +276,7 @@ service cloud.firestore {
     }
 
     match /notifications/{notificationId} {
-      allow create: if isAuthenticated();
+      allow create: if false;
       allow read: if isActiveUser() && resource.data.userId == request.auth.uid;
       allow update: if isActiveUser() && 
                        resource.data.userId == request.auth.uid && 
@@ -319,28 +311,21 @@ service cloud.firestore {
     }
 
     match /credit_purchases/{purchaseId} {
-      allow create: if isActiveUser() && 
-                       request.resource.data.lawyerId == request.auth.uid &&
-                       request.resource.data.status == 'pending';
+      // Purchase submissions are validated and created by the trusted API.
+      allow create: if false;
       allow read: if isActiveUser() && resource.data.lawyerId == request.auth.uid;
       allow update, delete: if false;
     }
 
     match /reports/{reportId} {
-      allow create: if isActiveUser() && request.resource.data.reporterId == request.auth.uid;
+      // The trusted API verifies the target and enforces per-account rate limits.
+      allow create: if false;
       allow read, update, delete: if isAdmin();
     }
 
     match /reviews/{reviewId} {
-      allow create: if isActiveUser() && 
-                       request.resource.data.clientId == request.auth.uid &&
-                       reviewId == request.resource.data.caseId &&
-                       get(/databases/$(database)/documents/cases/$(reviewId)).data.get('hasBeenRated', false) == false &&
-                       get(/databases/$(database)/documents/cases/$(reviewId)).data.assignedLawyerId == request.resource.data.lawyerId &&
-                       request.resource.data.rating is int &&
-                       request.resource.data.rating >= 1 && request.resource.data.rating <= 5 &&
-                       get(/databases/$(database)/documents/cases/$(request.resource.data.caseId)).data.clientId == request.auth.uid &&
-                       get(/databases/$(database)/documents/cases/$(request.resource.data.caseId)).data.status == 'closed';
+      // Ratings and their aggregate are written atomically by the trusted API.
+      allow create: if false;
       allow read: if isAuthenticated();
       allow update, delete: if false;
     }

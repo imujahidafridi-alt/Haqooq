@@ -7,8 +7,8 @@ import {
   signInWithPopup,
   sendPasswordResetEmail,
   updateProfile,
-  deleteUser,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
   EmailAuthProvider
 } from 'firebase/auth';
 import { doc, setDoc, getDoc, getDocFromCache, updateDoc, deleteDoc } from 'firebase/firestore';
@@ -325,18 +325,19 @@ export const resetPassword = async (email: string) => {
 
 export const deleteUserAccount = async (password?: string) => {
   const currentUser = auth.currentUser;
-  if (!currentUser) throw new Error('No authenticated user session found.');
-
-  // If password-based account, re-authenticate first
-  if (password && currentUser.email) {
-    const credential = EmailAuthProvider.credential(currentUser.email, password);
-    await reauthenticateWithCredential(currentUser, credential);
+  if (!currentUser) throw new Error('Please sign in again.');
+  if (currentUser.providerData.some(provider => provider.providerId === 'password')) {
+    if (!password || !currentUser.email) throw new Error('Enter your current password to continue.');
+    await reauthenticateWithCredential(currentUser, EmailAuthProvider.credential(currentUser.email, password));
+  } else if (currentUser.providerData.some(provider => provider.providerId === 'google.com')) {
+    await reauthenticateWithPopup(currentUser, new GoogleAuthProvider());
+  } else {
+    throw new Error('Please contact support to delete this account.');
   }
-
-  // Delete Firestore user document
-  await deleteDoc(doc(db, 'users', currentUser.uid));
-  // Delete Firebase auth user
-  await deleteUser(currentUser);
+  const response = await fetch('/api/delete-account', { method: 'POST', headers: { Authorization: `Bearer ${await currentUser.getIdToken(true)}` } });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Could not delete your account.');
+  await signOut(auth).catch(() => undefined);
 };
 
 export const authService = {

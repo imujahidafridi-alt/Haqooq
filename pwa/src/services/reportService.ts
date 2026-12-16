@@ -1,5 +1,4 @@
-import { collection, addDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth } from '../lib/firebase';
 import { ReportEntityType, ReportCategory } from '../types/models';
 
 export interface SubmitReportParams {
@@ -27,15 +26,14 @@ export const submitReport = async (
         reason: reason || '',
       };
 
-  await addDoc(collection(db, 'reports'), {
-    entityId: payload.entityId,
-    entityType: payload.entityType,
-    reporterId: payload.reporterId,
-    category: payload.category,
-    reason: payload.reason.trim(),
-    status: 'pending',
-    createdAt: Date.now()
+  if (!auth.currentUser) throw new Error('Please sign in again.');
+  const response = await fetch('/api/submit-report', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await auth.currentUser.getIdToken()}` },
+    body: JSON.stringify({ entityId: payload.entityId, entityType: payload.entityType, category: payload.category, reason: payload.reason.trim() }),
   });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Could not submit your report.');
 };
 
 export const reportService = {

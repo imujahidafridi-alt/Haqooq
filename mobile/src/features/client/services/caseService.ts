@@ -1,6 +1,5 @@
 import { collection, addDoc, updateDoc, doc, getDocs, query, where, arrayUnion } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
-import { db, functions, auth } from '../../../services/firebaseConfig';
+import { db, auth } from '../../../services/firebaseConfig';
 import { LegalCase, CaseProposal, CourtLevel, UrgencyLevel, BudgetType } from '../../../types/models';
 import { postCaseInputSchema, PostCaseInput } from '../../../types/schemas';
 
@@ -111,8 +110,11 @@ export const getProposalsForCase = async (caseId: string): Promise<CaseProposal[
  * Accepts a specific proposal for a case, updates case status, and initializes chat.
  */
 export const acceptProposal = async (proposalId: string, caseId: string, _lawyerId: string, _clientId: string, _agreedAmount = 0) => {
-  const accept = httpsCallable(functions, 'acceptCaseProposal');
-  await accept({ proposalId, caseId });
+  if (!auth.currentUser) throw new Error('Please sign in again.');
+  const base = (process.env.EXPO_PUBLIC_PROPOSAL_API_URL || 'https://www.haqooq.online').replace(/\/+$/, '');
+  const response = await fetch(`${base}/api/accept-proposal`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await auth.currentUser.getIdToken()}` }, body: JSON.stringify({ proposalId, caseId }) });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.message || 'Unable to accept the proposal.');
 };
 
 export const closeCase = async (caseId: string, closedBy: string) => {

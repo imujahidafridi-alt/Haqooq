@@ -46,7 +46,9 @@ async function testWorkflow() {
       const submit = writeBatch(actor.db);
       submit.set(verification, details);
       submit.update(ref, { status: 'under_review', updatedAt: Date.now() });
-      await submit.commit();
+      await assert.rejects(submit.commit(), { code: 'permission-denied' });
+      await server.doc('lawyer_verifications/' + actor.uid).set(details);
+      await server.doc('users/' + actor.uid).update({ status: 'under_review', updatedAt: Date.now() });
       assert.equal((await getDoc(verification)).data().licenseNumber, '1234');
       await assert.rejects(getDoc(doc(owner.db, 'lawyer_verifications', actor.uid)), { code: 'permission-denied' });
       await assert.rejects(setDoc(verification, { ...details, fullName: 'Changed' }), { code: 'permission-denied' });
@@ -55,10 +57,18 @@ async function testWorkflow() {
       const resubmit = writeBatch(actor.db);
       resubmit.set(verification, { ...details, fullName: 'Updated Lawyer' });
       resubmit.update(ref, { status: 'under_review', updatedAt: Date.now() });
-      await resubmit.commit();
+      await assert.rejects(resubmit.commit(), { code: 'permission-denied' });
+      await server.doc('lawyer_verifications/' + actor.uid).set({ ...details, fullName: 'Updated Lawyer' });
       await server.doc('users/' + actor.uid).update({ status: 'verified' });
     }
   }
+  await assert.rejects(setDoc(doc(advocates[0].db, 'credit_purchases', randomUUID()), {
+    lawyerId: advocates[0].uid, status: 'pending'
+  }), { code: 'permission-denied' });
+  await assert.rejects(setDoc(doc(advocates[0].db, 'reports', randomUUID()), {
+    reporterId: advocates[0].uid, entityId: caseId, entityType: 'case',
+    category: 'spam', reason: '', status: 'resolved', createdAt: Date.now()
+  }), { code: 'permission-denied' });
   const matter = doc(owner.db, 'cases', caseId);
   await setDoc(matter, { clientId: owner.uid, title: 'Family law consultation',
     description: 'I would like a consultation regarding a family matter.', category: 'Family Law',
@@ -90,13 +100,16 @@ async function testWorkflow() {
   send.set(message, { chatId: caseId, senderId: owner.uid, text: 'Hello' });
   await send.commit();
   assert.equal((await getDoc(doc(lawyer.db, message.path))).get('text'), 'Hello');
-  await updateDoc(doc(lawyer.db, matter.path), { timeline: ['Hearing scheduled'] });
-  await updateDoc(matter, { status: 'closed', timeline: ['Hearing scheduled', 'Closed'] });
+  await assert.rejects(updateDoc(doc(lawyer.db, matter.path), { timeline: ['Hearing scheduled'] }), { code: 'permission-denied' });
+  await assert.rejects(updateDoc(matter, { status: 'closed', timeline: ['Hearing scheduled', 'Closed'] }), { code: 'permission-denied' });
+  await server.doc(matter.path).update({ status: 'closed', timeline: ['Hearing scheduled', 'Closed'] });
   const review = doc(owner.db, 'reviews', caseId);
   const rate = writeBatch(owner.db);
   rate.set(review, { caseId, lawyerId: lawyer.uid, clientId: owner.uid, rating: 5 });
   rate.update(matter, { hasBeenRated: true });
-  await rate.commit();
+  await assert.rejects(rate.commit(), { code: 'permission-denied' });
+  await server.doc(review.path).set({ caseId, lawyerId: lawyer.uid, clientId: owner.uid, rating: 5 });
+  await server.doc(matter.path).update({ hasBeenRated: true });
   await assert.rejects(setDoc(review, { rating: 1 }), { code: 'permission-denied' });
   const snapshot = await server.doc(review.path).get();
   await backend.onReviewCreated.run(snapshot, { params: { reviewId: caseId } });
