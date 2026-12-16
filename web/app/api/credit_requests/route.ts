@@ -4,6 +4,7 @@ import { getAdminDb } from '@/lib/firebaseAdmin';
 import { verifyAdminRequest } from '@/lib/server/auth';
 import { FieldValue } from 'firebase-admin/firestore';
 import { buildAuditLogPayload } from '@/lib/server/audit';
+import { getAdminPage, getPageParams } from '@/lib/server/adminPagination';
 
 const sendPushNotification = async (userId: string, title: string, body: string) => {
   try {
@@ -39,53 +40,39 @@ export const GET = async (request: Request) => {
 
   const db = getAdminDb();
   const params = new URL(request.url).searchParams;
-  const cursor = params.get('cursor');
+  let cursor: string | null = null;
+  let search = '';
+  try { ({ cursor, search } = getPageParams(request)); } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Invalid search.' }, { status: 400 }); }
   const status = params.get('status');
   if (status && !['pending', 'approved', 'rejected'].includes(status)) return NextResponse.json({ error: 'Invalid status.' }, { status: 400 });
-  if (cursor && (cursor.includes('/') || cursor.length > 300)) return NextResponse.json({ error: 'Invalid cursor.' }, { status: 400 });
-  let query = db.collection('credit_purchases').orderBy('createdAt', 'desc');
+  const collection = db.collection('credit_purchases');
+  let query = collection.orderBy('createdAt', 'desc');
   if (status) query = query.where('status', '==', status);
-  if (cursor) {
-    const previous = await db.collection('credit_purchases').doc(cursor).get();
-    if (!previous.exists) return NextResponse.json({ error: 'The previous page is no longer available.' }, { status: 400 });
-    query = query.startAfter(previous);
-  }
-  const [snapshot, total, pending, approved, rejected] = await Promise.all([
-    query.limit(51).get(), db.collection('credit_purchases').count().get(),
+  let page;
+  try {
+    page = await getAdminPage(collection, query, cursor, search, (doc, term) =>
+      [doc.id, doc.get('lawyerId'), doc.get('transactionId'), doc.get('senderTitle'), doc.get('status'), doc.get('planName')]
+        .some((value) => typeof value === 'string' && value.toLocaleLowerCase().includes(term))
+    );
+  } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not load credit requests.' }, { status: 400 }); }
+  const [total, pending, approved, rejected] = await Promise.all([
+    db.collection('credit_purchases').count().get(),
     db.collection('credit_purchases').where('status', '==', 'pending').count().get(),
     db.collection('credit_purchases').where('status', '==', 'approved').count().get(),
     db.collection('credit_purchases').where('status', '==', 'rejected').count().get(),
   ]);
 
-  const page = snapshot.docs.slice(0, 50);
-  const requests = page.map((doc) => ({ id: doc.id, ...doc.data() }));
+  const requests = page.documents.map((doc) => ({ id: doc.id, ...doc.data() }));
 
-  const requestsWithLawyers = await Promise.all(
-    requests.map(async (req: any) => {
-      if (req.lawyerId) {
-        try {
-          const userSnap = await db.collection('users').doc(req.lawyerId).get();
-          if (userSnap.exists) {
-            const userData = userSnap.data()!;
-            return {
-              ...req,
-              lawyerName: userData.displayName || userData.name || 'Unknown Lawyer',
-              lawyerEmail: userData.email || 'N/A'
-            };
-          }
-        } catch (e) {
-          console.error(`Error fetching lawyer profile for ${req.lawyerId}:`, e);
-        }
-      }
-      return {
-        ...req,
-        lawyerName: 'Unknown Lawyer',
-        lawyerEmail: 'N/A'
-      };
-    })
-  );
+  const lawyerIds = [...new Set(requests.map((item: any) => item.lawyerId).filter((value: unknown): value is string => typeof value === 'string' && value.length > 0))];
+  const lawyerDocs = lawyerIds.length ? await db.getAll(...lawyerIds.map((id) => db.collection('users').doc(id))) : [];
+  const lawyerMap = new Map(lawyerIds.map((id, index) => [id, lawyerDocs[index]?.data()]));
+  const requestsWithLawyers = requests.map((req: any) => {
+    const userData = lawyerMap.get(req.lawyerId);
+    return { ...req, lawyerName: userData?.displayName || userData?.name || 'Unknown Lawyer', lawyerEmail: userData?.email || 'N/A' };
+  });
 
-  return NextResponse.json({ requests: requestsWithLawyers, nextCursor: snapshot.size > 50 ? page[page.length - 1].id : null, stats: { total: total.data().count, pending: pending.data().count, approved: approved.data().count, rejected: rejected.data().count } });
+  return NextResponse.json({ requests: requestsWithLawyers, nextCursor: page.nextCursor, stats: { total: total.data().count, pending: pending.data().count, approved: approved.data().count, rejected: rejected.data().count } });
 };
 
 const PACKAGE_CATALOG: Record<string, { credits: number; amount: number; planName: string }> = {

@@ -1,22 +1,23 @@
 "use client";
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { PageShell } from '@/components/layout/PageShell';
 import { apiFetch } from '@/lib/api';
 import { DataTable } from '@/components/ui/DataTable';
-import { Card } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
-import { formatCurrency } from '@/utils/format';
+import { CursorPagination } from '@/components/ui/CursorPagination';
+import { Badge } from '@/components/ui/Badge';
 import { Transaction } from '@/types';
+import { formatCurrency } from '@/utils/format';
 
 const columns = [
-  { header: 'Transaction ID', accessorKey: 'id' },
-  { header: 'User', accessorKey: 'userId' },
+  { header: 'Reference', accessorKey: 'idShort' },
+  { header: 'User', accessorKey: 'userShort' },
   { header: 'Type', accessorKey: 'type' },
   { header: 'Amount', accessorKey: 'amount' },
   { header: 'Credit change', accessorKey: 'creditChange' },
-  { header: 'Status', accessorKey: 'status' }
+  { header: 'Status', accessorKey: 'statusBadge' },
+  { header: 'Date', accessorKey: 'created' },
 ];
 
 export default function FinancePage() {
@@ -24,70 +25,38 @@ export default function FinancePage() {
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const cursor = cursors[cursors.length - 1];
   const { data, isLoading, isError, refetch } = useQuery<{ transactions: Transaction[]; nextCursor: string | null; total: number; revenue: number; pendingPurchases: number }>({
-    queryKey: ['transactions', cursor],
-    queryFn: async () => apiFetch(`/api/transactions${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
+    queryKey: ['transactions', cursor, search],
+    queryFn: () => { const params = new URLSearchParams(); if (cursor) params.set('cursor', cursor); if (search.trim()) params.set('q', search.trim()); return apiFetch(`/api/transactions?${params.toString()}`); },
   });
 
-  const filteredTransactions = useMemo(() => {
-    if (!data) return [] as Transaction[];
-    return data.transactions.filter((item) =>
-      [item.id, item.userId, item.type, item.status, item.metadata ? JSON.stringify(item.metadata) : '']
-        .join(' ')
-        .toLowerCase()
-        .includes(search.toLowerCase())
-    );
-  }, [data, search]);
-
   return (
-    <PageShell title="Financial operations">
-      <div className="space-y-6">
-        <Card title="Revenue analytics">
-          <div className="grid gap-6 md:grid-cols-3">
-            <div className="rounded-3xl border border-slate-800 bg-slate-950/95 p-6">
-              <p className="text-sm text-slate-400">Total transactions</p>
-              <p className="mt-4 text-3xl font-semibold text-white">{data ? data.total : '—'}</p>
-            </div>
-            <div className="rounded-3xl border border-slate-800 bg-slate-950/95 p-6">
-              <p className="text-sm text-slate-400">Completed credit purchase revenue</p>
-              <p className="mt-4 text-3xl font-semibold text-white">{data ? formatCurrency(data.revenue) : '?'}</p>
-            </div>
-            <div className="rounded-3xl border border-slate-800 bg-slate-950/95 p-6">
-              <p className="text-sm text-slate-400">Pending purchase requests</p>
-              <p className="mt-4 text-3xl font-semibold text-white">{data ? data.pendingPurchases : '—'}</p>
-            </div>
-          </div>
-        </Card>
+    <PageShell title="Transactions">
+      <div className="space-y-4">
+        <section className="grid gap-3 sm:grid-cols-3" aria-label="Payment summary">
+          {[
+            { label: 'All transactions', value: data?.total },
+            { label: 'Credit sales', value: data ? formatCurrency(data.revenue) : undefined },
+            { label: 'Credit requests waiting', value: data?.pendingPurchases },
+          ].map((item) => <div key={item.label} className="rounded-xl border border-slate-800 bg-slate-900 p-3"><p className="text-xs text-slate-400">{item.label}</p><p className="mt-1 text-xl font-semibold text-white">{item.value ?? '—'}</p></div>)}
+        </section>
 
-        <div className="rounded-3xl border border-slate-800 bg-slate-900/95 p-6">
-          <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-xl font-semibold text-white">Transaction ledger</h2>
-              <p className="mt-1 text-sm text-slate-400">Search applies to the current page.</p>
-            </div>
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search this page..."
-              className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-950/90 px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-            />
+        <section className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div><h2 className="text-base font-semibold text-white">Transaction history</h2><p className="text-xs text-slate-400">Search across all transactions.</p></div>
+            <input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setCursors([null]); }} placeholder="Search reference, user, or type" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-brand-500 focus:outline-none sm:max-w-sm" />
           </div>
-          {isLoading ? (
-            <div className="h-80 rounded-3xl bg-slate-950/80" />
-          ) : isError ? (
-            <p className="text-sm text-rose-300">Could not load financial data. <button onClick={() => refetch()} className="underline">Try again</button></p>
-          ) : (
-            <DataTable
-              columns={columns as any}
-              data={filteredTransactions.map((item) => ({
-                ...item,
-                amount: formatCurrency(item.amount),
-                creditChange: (item as any).creditsAdded ? `+${(item as any).creditsAdded}` : (item as any).creditsDeducted ? `-${(item as any).creditsDeducted}` : '?'
-              }))}
-            />
-          )}
-          <div className="mt-4 flex items-center justify-between gap-3 text-sm text-slate-400"><span>Page {cursors.length}</span><div className="flex gap-2"><Button variant="outline" size="sm" disabled={cursors.length === 1 || isLoading} onClick={() => setCursors(items => items.slice(0, -1))}>Previous</Button><Button variant="outline" size="sm" disabled={!data?.nextCursor || isLoading} onClick={() => { if (data?.nextCursor) setCursors(items => [...items, data.nextCursor]); }}>Next</Button></div></div>
-        </div>
+          {isLoading ? <div className="h-48 animate-pulse rounded-lg bg-slate-950" /> : isError ? <p role="alert" className="py-6 text-sm text-rose-300">Could not load transactions. <button className="underline" onClick={() => void refetch()}>Try again</button></p> : <DataTable columns={columns as any} data={(data?.transactions || []).map((item) => ({
+            ...item,
+            idShort: item.id.slice(0, 10),
+            userShort: item.userId ? item.userId.slice(0, 10) : '—',
+            amount: formatCurrency(item.amount),
+            creditChange: (item as any).creditsAdded ? `+${(item as any).creditsAdded}` : (item as any).creditsDeducted ? `-${(item as any).creditsDeducted}` : '—',
+            statusBadge: <Badge label={item.status || 'Unknown'} variant={item.status === 'completed' ? 'success' : item.status === 'pending' ? 'warning' : 'default'} />,
+            created: item.timestamp ? new Date(item.timestamp as any).toLocaleString() : '—',
+          }))} />}
+          {!isLoading && !isError && !data?.transactions.length && <p className="py-6 text-center text-sm text-slate-400">No transactions match this search.</p>}
+          <div className="mt-3"><CursorPagination page={cursors.length} hasPrevious={cursors.length > 1} hasNext={Boolean(data?.nextCursor)} isLoading={isLoading} resultCount={data?.transactions.length || 0} resultLabel="transactions" onPrevious={() => setCursors((items) => items.slice(0, -1))} onNext={() => { if (data?.nextCursor) setCursors((items) => [...items, data.nextCursor]); }} /></div>
+        </section>
       </div>
     </PageShell>
   );

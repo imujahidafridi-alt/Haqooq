@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PageShell } from '@/components/layout/PageShell';
 import { apiFetch } from '@/lib/api';
@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Report } from '@/types';
 import { Eye, ShieldAlert, CheckCircle, Clock, X, FileText, User, HelpCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { CursorPagination } from '@/components/ui/CursorPagination';
 
 export default function ReportsPage() {
   const queryClient = useQueryClient();
@@ -22,8 +23,8 @@ export default function ReportsPage() {
   const [resolutionStatus, setResolutionStatus] = useState<'reviewed' | 'resolved' | null>(null);
 
   const { data: reportPage, isLoading, isError, refetch } = useQuery<{ reports: Report[]; nextCursor: string | null }>({
-    queryKey: ['reports', cursor],
-    queryFn: async () => apiFetch(`/api/reports${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
+    queryKey: ['reports', cursor, search],
+    queryFn: async () => { const params = new URLSearchParams(); if (cursor) params.set('cursor', cursor); if (search.trim()) params.set('q', search.trim()); return apiFetch(`/api/reports?${params.toString()}`); }
   });
   const reports = reportPage?.reports ?? [];
 
@@ -45,15 +46,6 @@ export default function ReportsPage() {
       toast.error(err.message || 'Failed to resolve complaint');
     }
   });
-
-  const filteredReports = useMemo(() => {
-    return reports.filter((item) =>
-      [item.entityType, item.category, item.reporterId, item.entityId, item.reason, item.status]
-        .join(' ')
-        .toLowerCase()
-        .includes(search.toLowerCase())
-    );
-  }, [reports, search]);
 
   const columns = [
     { header: 'ID', accessorKey: 'id' },
@@ -87,30 +79,30 @@ export default function ReportsPage() {
   };
 
   return (
-    <PageShell title="Complaints & reports">
-      <div className="space-y-6">
-        <div className="rounded-3xl border border-slate-800 bg-slate-900/95 p-6">
-          <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <PageShell title="Reports">
+      <div className="space-y-4">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/95 p-4">
+          <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-xl font-semibold text-white">User reports and escalations</h2>
-              <p className="mt-1 text-sm text-slate-400">Review pending complaints, flag abuse, and resolve fraud investigations.</p>
+              <h2 className="text-base font-semibold text-white">User reports</h2>
+              <p className="mt-1 text-sm text-slate-400">Search across all reports by user, case, reason, or status.</p>
             </div>
             <input
               type="search"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search this page..."
-              className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-950/90 px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+              onChange={(event) => { setSearch(event.target.value); setCursors([null]); }}
+              placeholder="Search all reports"
+              className="w-full max-w-sm rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
             />
           </div>
           {isLoading ? (
-            <div className="h-80 rounded-3xl bg-slate-950/80 animate-pulse" />
+            <div className="h-56 rounded-xl bg-slate-950/80 animate-pulse" />
           ) : isError ? (
             <p className="rounded-xl border border-rose-900/50 p-4 text-sm text-rose-300">Could not load reports. <button className="underline" onClick={() => refetch()}>Try again</button></p>
           ) : (
             <DataTable
               columns={columns as any}
-              data={filteredReports.map((item) => ({
+              data={reports.map((item) => ({
                 ...item,
                 entityTypeBadge: (
                   <span className="inline-flex rounded-xl bg-slate-800 px-2 py-0.5 text-xs text-slate-300 capitalize font-medium">
@@ -118,7 +110,7 @@ export default function ReportsPage() {
                   </span>
                 ),
                 categoryBadge: (
-                  <span className="inline-flex rounded-xl bg-rose-500/10 text-rose-450 px-2.5 py-0.5 text-xs font-bold capitalize">
+                  <span className="inline-flex rounded-xl bg-rose-500/10 text-rose-400 px-2.5 py-0.5 text-xs font-bold capitalize">
                     {item.category}
                   </span>
                 ),
@@ -141,7 +133,8 @@ export default function ReportsPage() {
               }))}
             />
           )}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-400"><span>Page {cursors.length} ? Search applies to this page</span><div className="flex gap-2"><Button variant="outline" size="sm" disabled={cursors.length === 1 || isLoading} onClick={() => setCursors(items => items.slice(0, -1))}>Previous</Button><Button variant="outline" size="sm" disabled={!reportPage?.nextCursor || isLoading} onClick={() => { if (reportPage?.nextCursor) setCursors(items => [...items, reportPage.nextCursor]); }}>Next</Button></div></div>
+          {!isLoading && !isError && reports.length === 0 && <p className="py-6 text-center text-sm text-slate-400">No reports match this search.</p>}
+          <div className="mt-3"><CursorPagination page={cursors.length} hasPrevious={cursors.length > 1} hasNext={Boolean(reportPage?.nextCursor)} isLoading={isLoading} resultCount={reports.length} resultLabel="reports" onPrevious={() => setCursors((items) => items.slice(0, -1))} onNext={() => { if (reportPage?.nextCursor) setCursors((items) => [...items, reportPage.nextCursor]); }} /></div>
         </div>
       </div>
 
@@ -244,7 +237,7 @@ export default function ReportsPage() {
                         rows={3}
                         value={actionTaken}
                         onChange={(e) => setActionTaken(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-100 placeholder:text-slate-650 focus:outline-none focus:border-brand-500"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-brand-500"
                       />
                       {resolutionStatus === 'resolved' && selectedReport.entityType === 'case' && <label className="flex items-start gap-2 text-sm text-amber-200"><input type="checkbox" checked={hideCase} onChange={e => setHideCase(e.target.checked)} className="mt-1" />Hide this open case from the marketplace when resolving the report. Spam-case bids will be refunded one credit each.</label>}
                       <Button
@@ -267,7 +260,7 @@ export default function ReportsPage() {
                     <span className="text-slate-200 font-medium">{selectedReport.actionTaken || 'Marked as processed.'}</span>
                   </div>
                   {selectedReport.resolvedAt && (
-                    <div className="flex justify-between text-xs text-slate-550">
+                    <div className="flex justify-between text-xs text-slate-500">
                       <span>Resolution Timestamp:</span>
                       <span>{new Date(selectedReport.resolvedAt).toLocaleString()}</span>
                     </div>

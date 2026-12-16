@@ -6,34 +6,34 @@ import { Home, Users, FileSearch, ShieldCheck, BarChart3, Sparkles, Settings, Be
 
 const navGroups = [
   {
-    group: 'Core Governance',
+    group: 'Workspace',
     items: [
       { label: 'Dashboard', href: '/dashboard', icon: Home },
-      { label: 'Users Directory', href: '/users', icon: Users },
-      { label: 'Case Management', href: '/cases', icon: FileSearch },
-      { label: 'Resolution Disputes', href: '/case-disputes', icon: Scale }
+      { label: 'Users', href: '/users', icon: Users },
+      { label: 'Cases', href: '/cases', icon: FileSearch },
+      { label: 'Resolution requests', href: '/case-disputes', icon: Scale }
     ]
   },
   {
-    group: 'Surveillance & Reports',
+    group: 'Review',
     items: [
-      { label: 'Surveillance Stream', href: '/surveillance', icon: ShieldCheck },
-      { label: 'User Complaints', href: '/reports', icon: ShieldCheck },
-      { label: 'System Notifications', href: '/notifications', icon: Bell }
+      { label: 'Message review', href: '/surveillance', icon: ShieldCheck },
+      { label: 'Reports', href: '/reports', icon: ShieldCheck },
+      { label: 'Notifications', href: '/notifications', icon: Bell }
     ]
   },
   {
-    group: 'Financial Ledger',
+    group: 'Payments',
     items: [
-      { label: 'Credit Packages', href: '/credits', icon: Sparkles },
-      { label: 'Transaction Ledger', href: '/finance', icon: BarChart3 }
+      { label: 'Credit requests', href: '/credits', icon: Sparkles },
+      { label: 'Transactions', href: '/finance', icon: BarChart3 }
     ]
   },
   {
-    group: 'Settings & Trail',
+    group: 'Settings',
     items: [
-      { label: 'Audit Logs Trail', href: '/audit', icon: History },
-      { label: 'App Settings', href: '/settings', icon: Settings }
+      { label: 'Activity log', href: '/audit', icon: History },
+      { label: 'App settings', href: '/settings', icon: Settings }
     ]
   }
 ];
@@ -53,8 +53,8 @@ export const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
           <div className="flex items-center gap-3">
             <img src="/logo.png" alt="Haqooq" className="h-10 w-10 rounded-xl object-contain shadow-md" />
             <div>
-              <p className="text-[10px] uppercase tracking-[0.3em] text-slate-500 font-semibold">Haqooq Admin</p>
-              <h1 className="text-xl font-bold text-white tracking-tight">Governance</h1>
+            <p className="text-xs font-semibold text-slate-400">Haqooq</p>
+            <h1 className="text-lg font-bold text-white tracking-tight">Admin</h1>
             </div>
           </div>
           {onClose && (
@@ -68,13 +68,13 @@ export const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
           )}
         </div>
 
-        <nav className="space-y-6" aria-label="Admin Navigation">
+        <nav className="space-y-4" aria-label="Admin navigation">
           {navGroups.map((group) => (
-            <div key={group.group} className="space-y-2">
-              <h3 className="px-4 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-550">
+            <div key={group.group} className="space-y-1.5">
+              <h3 className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 {group.group}
               </h3>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const active = pathname === item.href;
                   const Icon = item.icon;
@@ -83,10 +83,10 @@ export const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
                       key={item.href}
                       href={item.href}
                       onClick={onClose}
-                      className={`flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition-all duration-200 ${
+                      className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                         active
                           ? 'bg-brand-500/10 text-brand-400 border-l-2 border-brand-500 shadow-md shadow-brand-500/5'
-                          : 'text-slate-350 hover:bg-slate-900 hover:text-white'
+                          : 'text-slate-300 hover:bg-slate-900 hover:text-white'
                       }`}
                     >
                       <Icon className="h-4.5 w-4.5" />
@@ -101,7 +101,7 @@ export const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
       </div>
 
       <div className="mt-auto border-t border-slate-850 pt-4 text-[10px] text-slate-500 font-medium tracking-wider text-center uppercase">
-        v1.0.0 Stable
+        Admin panel
       </div>
     </div>
   );

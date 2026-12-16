@@ -10,6 +10,9 @@ import { Button } from '@/components/ui/Button';
 import { formatCurrency } from '@/utils/format';
 import { Search, Eye, CheckCircle2, XCircle, Clock, ShieldCheck, User, Sparkles, ExternalLink, Calendar, Copy, Check, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { CursorPagination } from '@/components/ui/CursorPagination';
+
+const EMPTY_AUDIT_LOGS: any[] = [];
 
 export default function CreditsPage() {
   const queryClient = useQueryClient();
@@ -22,6 +25,8 @@ export default function CreditsPage() {
   const [rejectionReason, setRejectionReason] = useState('');
   const [activeTab, setActiveTab] = useState<'requests' | 'audit_logs'>('requests');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [auditCursors, setAuditCursors] = useState<(string | null)[]>([null]);
+  const auditCursor = auditCursors[auditCursors.length - 1];
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -45,17 +50,18 @@ export default function CreditsPage() {
 
   // Fetch credit requests
   const { data: requestPage, isLoading: isLoadingRequests, isError: requestsError, refetch: refetchRequests } = useQuery<{ requests: any[]; nextCursor: string | null; stats: { total: number; pending: number; approved: number; rejected: number } }>({
-    queryKey: ['credit_requests', statusFilter, cursor],
-    queryFn: async () => { const params = new URLSearchParams(); if (cursor) params.set('cursor', cursor); if (statusFilter !== 'all') params.set('status', statusFilter); return apiFetch(`/api/credit_requests?${params}`); }
+    queryKey: ['credit_requests', statusFilter, cursor, search],
+    queryFn: async () => { const params = new URLSearchParams(); if (cursor) params.set('cursor', cursor); if (statusFilter !== 'all') params.set('status', statusFilter); if (search.trim()) params.set('q', search.trim()); return apiFetch(`/api/credit_requests?${params}`); }
   });
   const requests = requestPage?.requests ?? [];
 
   // Fetch governance audit logs
-  const { data: auditLogs = [], isLoading: isLoadingLogs } = useQuery<any[]>({
-    queryKey: ['audit_logs'],
-    queryFn: async () => apiFetch('/api/audit-logs'),
+  const { data: auditPage, isLoading: isLoadingLogs } = useQuery<{ logs: any[]; nextCursor: string | null }>({
+    queryKey: ['credit-audit-logs', auditCursor, search],
+    queryFn: () => { const params = new URLSearchParams({ module: 'credits' }); if (auditCursor) params.set('cursor', auditCursor); if (search.trim()) params.set('q', search.trim()); return apiFetch(`/api/audit-logs?${params.toString()}`); },
     enabled: activeTab === 'audit_logs'
   });
+  const auditLogs = auditPage?.logs ?? EMPTY_AUDIT_LOGS;
 
   // Filter credit audit logs specifically
   const creditAuditLogs = useMemo(() => {
@@ -73,6 +79,7 @@ export default function CreditsPage() {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['credit_requests'] });
       queryClient.invalidateQueries({ queryKey: ['audit_logs'] });
+      queryClient.invalidateQueries({ queryKey: ['credit-audit-logs'] });
       toast.success(`Request ${variables.action === 'approve' ? 'approved' : 'rejected'} successfully`);
       setSelectedRequest(null);
       setShowRejectForm(false);
@@ -87,27 +94,6 @@ export default function CreditsPage() {
   const stats = requestPage?.stats ?? { total: 0, pending: 0, approved: 0, rejected: 0 };
 
   // Filter requests
-  const filteredRequests = useMemo(() => {
-    return requests.filter((item) => {
-      const matchesStatus = statusFilter === 'all' || item.status === statusFilter;
-      const matchesSearch =
-        [
-          item.id,
-          item.lawyerId,
-          item.lawyerName,
-          item.lawyerEmail,
-          item.transactionId,
-          item.senderTitle
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-          .includes(search.toLowerCase());
-      
-      return matchesStatus && matchesSearch;
-    });
-  }, [requests, search, statusFilter]);
-
   const copyToClipboard = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -157,23 +143,23 @@ export default function CreditsPage() {
   };
 
   return (
-    <PageShell title="Credit & Subscription Management">
-      <div className="space-y-6">
+    <PageShell title="Credit requests">
+      <div className="space-y-4">
         {/* Stat Cards */}
-        <div className="grid gap-6 md:grid-cols-4">
-          <div className="rounded-3xl border border-slate-800 bg-slate-950/95 p-6 shadow-md">
+        <div className="grid gap-3 md:grid-cols-4">
+          <div className="rounded-xl border border-slate-800 bg-slate-950/95 p-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Purchase Requests</p>
             <p className="mt-2 text-3xl font-bold text-white">{stats.total}</p>
           </div>
-          <div className="rounded-3xl border border-slate-800 bg-slate-950/95 p-6 shadow-md">
+          <div className="rounded-xl border border-slate-800 bg-slate-950/95 p-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-amber-500">Pending Actions</p>
             <p className="mt-2 text-3xl font-bold text-amber-400">{stats.pending}</p>
           </div>
-          <div className="rounded-3xl border border-slate-800 bg-slate-950/95 p-6 shadow-md">
+          <div className="rounded-xl border border-slate-800 bg-slate-950/95 p-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-emerald-500">Approved Orders</p>
             <p className="mt-2 text-3xl font-bold text-emerald-400">{stats.approved}</p>
           </div>
-          <div className="rounded-3xl border border-slate-800 bg-slate-950/95 p-6 shadow-md">
+          <div className="rounded-xl border border-slate-800 bg-slate-950/95 p-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-rose-500">Rejected Orders</p>
             <p className="mt-2 text-3xl font-bold text-rose-400">{stats.rejected}</p>
           </div>
@@ -189,42 +175,42 @@ export default function CreditsPage() {
                 : 'border-transparent text-slate-400 hover:text-white'
             }`}
           >
-            Credit Requests ({filteredRequests.length})
+            Requests ({stats.pending} waiting)
           </button>
           <button
-            onClick={() => setActiveTab('audit_logs')}
+            onClick={() => { setActiveTab('audit_logs'); setAuditCursors([null]); }}
             className={`px-6 py-3 text-sm font-semibold border-b-2 transition ${
               activeTab === 'audit_logs'
                 ? 'border-brand-500 text-white'
                 : 'border-transparent text-slate-400 hover:text-white'
             }`}
           >
-            Governance Audit Log
+            Credit activity
           </button>
         </div>
 
         {activeTab === 'requests' ? (
-          <div className="rounded-3xl border border-slate-800 bg-slate-900/95 p-6 shadow-lg">
+          <div className="rounded-xl border border-slate-800 bg-slate-900/95 p-4">
             {/* Search & Filters */}
             <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <div className="flex items-center gap-3 bg-slate-950/90 border border-slate-800 rounded-2xl px-4 py-2 w-full max-w-md">
+              <div className="flex items-center gap-3 bg-slate-950/90 border border-slate-800 rounded-lg px-3 py-2 w-full max-w-md">
                 <Search className="h-4 w-4 text-slate-500" />
                 <input
                   type="search"
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search this page..."
+                  onChange={(e) => { setSearch(e.target.value); setCursors([null]); }}
+                  placeholder="Search request ID, lawyer ID, or payment reference"
                   className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
                 />
               </div>
 
               {/* Status Toggles */}
-              <div className="flex gap-2 bg-slate-950/90 p-1 border border-slate-800 rounded-2xl self-start">
+              <div className="flex gap-1 bg-slate-950/90 p-1 border border-slate-800 rounded-lg self-start">
                 {(['all', 'pending', 'approved', 'rejected'] as const).map((status) => (
                   <button
                     key={status}
                     onClick={() => { setStatusFilter(status); setCursors([null]); }}
-                    className={`rounded-xl px-4 py-2 text-xs font-semibold capitalize transition ${
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold capitalize transition ${
                       statusFilter === status
                         ? 'bg-brand-500 text-white shadow-sm'
                         : 'text-slate-400 hover:text-white'
@@ -238,13 +224,13 @@ export default function CreditsPage() {
 
             {/* Table */}
             {isLoadingRequests ? (
-              <div className="h-80 animate-pulse rounded-3xl bg-slate-950/50" />
+              <div className="h-56 animate-pulse rounded-xl bg-slate-950/50" />
             ) : requestsError ? (
               <p className="rounded-xl border border-rose-900/50 p-4 text-sm text-rose-300">Could not load credit requests. <button className="underline" onClick={() => refetchRequests()}>Try again</button></p>
             ) : (
               <DataTable
                 columns={columns as any}
-                data={filteredRequests.map((req) => ({
+                data={requests.map((req) => ({
                   ...req,
                   idShort: <span className="font-mono text-xs text-slate-500">{req.id.slice(0, 8)}…</span>,
                   lawyerDetails: (
@@ -254,12 +240,12 @@ export default function CreditsPage() {
                     </div>
                   ),
                   transactionIdBadge: (
-                    <span className="font-mono bg-slate-950/60 border border-slate-800 text-slate-350 px-2 py-0.5 rounded text-xs">
+                    <span className="font-mono bg-slate-950/60 border border-slate-800 text-slate-300 px-2 py-0.5 rounded text-xs">
                       {req.transactionId || 'N/A'}
                     </span>
                   ),
                   creditsBadge: (
-                    <span className="font-bold text-emerald-450">+{req.credits} credits</span>
+                    <span className="font-bold text-emerald-400">+{req.credits} credits</span>
                   ),
                   amount: formatCurrency(req.amount),
                   statusBadge: (
@@ -288,15 +274,14 @@ export default function CreditsPage() {
                 }))}
               />
             )}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-400"><span>Page {cursors.length} ? Search applies to this page</span><div className="flex gap-2"><Button variant="outline" size="sm" disabled={cursors.length === 1 || isLoadingRequests} onClick={() => setCursors(items => items.slice(0, -1))}>Previous</Button><Button variant="outline" size="sm" disabled={!requestPage?.nextCursor || isLoadingRequests} onClick={() => { if (requestPage?.nextCursor) setCursors(items => [...items, requestPage.nextCursor]); }}>Next</Button></div></div>
+            {!isLoadingRequests && requests.length === 0 && <p className="py-6 text-center text-sm text-slate-400">No requests match this search.</p>}
+            <div className="mt-3"><CursorPagination page={cursors.length} hasPrevious={cursors.length > 1} hasNext={Boolean(requestPage?.nextCursor)} isLoading={isLoadingRequests} resultCount={requests.length} resultLabel="requests" onPrevious={() => setCursors((items) => items.slice(0, -1))} onNext={() => { if (requestPage?.nextCursor) setCursors((items) => [...items, requestPage.nextCursor]); }} /></div>
           </div>
         ) : (
           /* Governance Audit Logs Tab */
           <div className="rounded-3xl border border-slate-800 bg-slate-900/95 p-6 shadow-lg">
-            <h3 className="text-lg font-semibold text-white mb-2">Subscription & Credits Audit Trail</h3>
-            <p className="text-sm text-slate-400 mb-6">
-              Append-only list tracking administrative credit allocations, approvals, and transaction approvals.
-            </p>
+            <h3 className="text-base font-semibold text-white mb-2">Credit request activity</h3>
+            <p className="text-sm text-slate-400 mb-4">Recent decisions and credit balance changes.</p>
 
             {isLoadingLogs ? (
               <div className="h-80 animate-pulse rounded-3xl bg-slate-950/50" />
@@ -317,7 +302,7 @@ export default function CreditsPage() {
                       className={`inline-flex rounded-xl px-2.5 py-0.5 text-xs font-bold ${
                         log.action === 'APPROVE_CREDIT'
                           ? 'bg-emerald-500/10 text-emerald-400'
-                          : 'bg-rose-500/10 text-rose-450'
+                          : 'bg-rose-500/10 text-rose-400'
                       }`}
                     >
                       {log.action}
@@ -333,6 +318,7 @@ export default function CreditsPage() {
                 }))}
               />
             )}
+            <div className="mt-3"><CursorPagination page={auditCursors.length} hasPrevious={auditCursors.length > 1} hasNext={Boolean(auditPage?.nextCursor)} isLoading={isLoadingLogs} resultCount={auditLogs.length} resultLabel="events" onPrevious={() => setAuditCursors((items) => items.slice(0, -1))} onNext={() => { if (auditPage?.nextCursor) setAuditCursors((items) => [...items, auditPage.nextCursor]); }} /></div>
           </div>
         )}
 
@@ -417,7 +403,7 @@ export default function CreditsPage() {
                             </div>
                             <div className="flex justify-between items-center">
                               <span className="text-slate-400">Transaction Date:</span>
-                              <span className="font-semibold text-slate-350 flex items-center gap-1">
+                              <span className="font-semibold text-slate-300 flex items-center gap-1">
                                 <Calendar className="h-3.5 w-3.5 text-slate-500" />
                                 {selectedRequest.transactionDateTime || 'N/A'}
                               </span>
@@ -452,7 +438,7 @@ export default function CreditsPage() {
                             </div>
                             <div className="flex justify-between border-b border-slate-850/40 pb-1.5">
                               <span className="text-slate-400">Credits to Allocate:</span>
-                              <span className="font-bold text-emerald-450">+{selectedRequest.credits || 0} Credits</span>
+                              <span className="font-bold text-emerald-400">+{selectedRequest.credits || 0} Credits</span>
                             </div>
                             <div className="flex justify-between">
                               <span className="text-slate-400 font-medium">PKR Price (PKR):</span>
@@ -488,7 +474,7 @@ export default function CreditsPage() {
                           <div className="flex-1 flex flex-col items-center justify-center border border-dashed border-slate-800 rounded-2xl bg-slate-950/20 p-6 min-h-[250px]">
                             <XCircle className="h-10 w-10 text-slate-700 mb-2" />
                             <p className="text-sm font-semibold text-slate-500">No Screenshot Uploaded</p>
-                            <p className="text-xs text-slate-650 text-center mt-1">{loadingReceipt ? 'Loading receipt?' : receiptError ? 'Could not open receipt.' : 'Lawyer did not upload a receipt image screenshot.'}</p>
+                            <p className="text-xs text-slate-600 text-center mt-1">{loadingReceipt ? 'Loading receipt?' : receiptError ? 'Could not open receipt.' : 'Lawyer did not upload a receipt image screenshot.'}</p>
                           </div>
                         )}
                       </div>
@@ -521,7 +507,7 @@ export default function CreditsPage() {
                         ) : (
                           <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 space-y-4 animate-in fade-in">
                             <div className="space-y-1">
-                              <label className="text-xs font-semibold text-slate-350">Reason for Rejecting Payment</label>
+                              <label className="text-xs font-semibold text-slate-300">Reason for Rejecting Payment</label>
                               <textarea
                                 placeholder="Provide description detailing why payment request is rejected (e.g. Transaction ID not found on bank account, etc.)."
                                 rows={3}
@@ -555,7 +541,7 @@ export default function CreditsPage() {
                           <span className="text-slate-400 font-semibold">Processed Status:</span>
                           <span
                             className={`font-bold capitalize ${
-                              selectedRequest.status === 'approved' ? 'text-emerald-450' : 'text-rose-450'
+                              selectedRequest.status === 'approved' ? 'text-emerald-400' : 'text-rose-400'
                             }`}
                           >
                             {selectedRequest.status}
@@ -568,7 +554,7 @@ export default function CreditsPage() {
                           </div>
                         )}
                         {selectedRequest.status === 'rejected' && selectedRequest.rejectionReason && (
-                          <div className="mt-2 text-xs border-t border-slate-850 pt-2 text-rose-350">
+                          <div className="mt-2 text-xs border-t border-slate-850 pt-2 text-rose-300">
                             <span className="font-bold">Admin Rejection Reason:</span>
                             <p className="mt-1 text-slate-300 italic">{selectedRequest.rejectionReason}</p>
                           </div>

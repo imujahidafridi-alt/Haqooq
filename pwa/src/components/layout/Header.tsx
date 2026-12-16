@@ -13,13 +13,14 @@ interface UserNotification {
   title?: string;
   body?: string;
   message?: string;
+  caseId?: string;
   read?: boolean;
   createdAt?: unknown;
 }
 
 export const Header: React.FC = () => {
   const { user, logout } = useAuthStore();
-  const { setActiveTab, addToast } = useUiStore();
+  const { setActiveTab, openCaseTimeline, addToast } = useUiStore();
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
@@ -141,6 +142,14 @@ export const Header: React.FC = () => {
     }
   };
 
+  const handleNotificationClick = async (notification: UserNotification) => {
+    await markNotificationRead(notification);
+    setIsNotificationOpen(false);
+    if (notification.caseId) {
+      openCaseTimeline(notification.caseId, isLawyer ? 'my_cases' : 'cases');
+    }
+  };
+
   const markAllNotificationsRead = async () => {
     try {
       await Promise.all(
@@ -251,7 +260,7 @@ export const Header: React.FC = () => {
                     <button
                       key={notification.id}
                       type="button"
-                      onClick={() => markNotificationRead(notification)}
+                      onClick={() => void handleNotificationClick(notification)}
                       className={`block w-full border-b border-slate-100 px-4 py-3 text-left last:border-none hover:bg-slate-50 ${
                         notification.read ? 'bg-white' : 'bg-blue-50/60'
                       }`}

@@ -49,10 +49,17 @@ export default async function handler(req: any, res: any) {
       .limit(PAGE_SIZE);
     if (cursor) proposalsQuery = proposalsQuery.startAfter(cursor.value, cursor.id);
     const page = await proposalsQuery.get();
-    const items = await Promise.all(page.docs.map(async (proposalDoc) => {
+    const caseIds = [...new Set(page.docs
+      .map((proposalDoc) => proposalDoc.get('caseId'))
+      .filter((caseId): caseId is string => typeof caseId === 'string' && Boolean(caseId)))];
+    const caseSnapshots = caseIds.length
+      ? await db.getAll(...caseIds.map((caseId) => db.collection('cases').doc(caseId)))
+      : [];
+    const casesById = new Map(caseIds.map((caseId, index) => [caseId, caseSnapshots[index]]));
+    const items = page.docs.map((proposalDoc) => {
       const proposal = proposalDoc.data();
       const matter = typeof proposal.caseId === 'string'
-        ? await db.collection('cases').doc(proposal.caseId).get()
+        ? casesById.get(proposal.caseId) || null
         : null;
       let status = proposal.status;
       if (status === 'pending' && matter?.exists &&
@@ -70,7 +77,7 @@ export default async function handler(req: any, res: any) {
           status: matter.get('status') || 'open',
         } : null,
       };
-    }));
+    });
 
     const last = page.docs[page.docs.length - 1];
     const lastCreatedAt = last?.get('createdAt');

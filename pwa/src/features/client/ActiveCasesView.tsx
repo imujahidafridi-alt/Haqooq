@@ -16,7 +16,6 @@ import { db } from '../../lib/firebase';
 import { 
   Briefcase, 
   MessageSquare, 
-  CheckCircle, 
   Star, 
   Clock, 
   Calendar,
@@ -36,11 +35,12 @@ interface Props {
 
 export const ActiveCasesView: React.FC<Props> = ({ onPostNewCase }) => {
   const { user } = useAuthStore();
-  const { setActiveTab, openChat, addToast } = useUiStore();
+  const { setActiveTab, openChat, addToast, caseTimelineTargetId, clearCaseTimelineTarget } = useUiStore();
 
   const [cases, setCases] = useState<LegalCase[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<CaseFilter>('all');
+  const [expandedTimelineCaseId, setExpandedTimelineCaseId] = useState<string | null>(null);
 
   // Modal states
   const [selectedCaseForProposals, setSelectedCaseForProposals] = useState<LegalCase | null>(null);
@@ -78,6 +78,14 @@ export const ActiveCasesView: React.FC<Props> = ({ onPostNewCase }) => {
 
     return () => unsubscribe();
   }, [user]);
+
+  useEffect(() => {
+    if (!caseTimelineTargetId || loading) return;
+    if (cases.some((item) => item.id === caseTimelineTargetId)) {
+      setExpandedTimelineCaseId(caseTimelineTargetId);
+    }
+    clearCaseTimelineTarget();
+  }, [caseTimelineTargetId, loading, cases, clearCaseTimelineTarget]);
 
   const handleListingAction = async (item: LegalCase, action: 'pause' | 'resume' | 'cancel') => {
     if (action === 'cancel') {
@@ -237,6 +245,8 @@ export const ActiveCasesView: React.FC<Props> = ({ onPostNewCase }) => {
             const isClosed = item.status === 'closed';
             const canManageListing = isOpen || isPaused;
             const isMutating = mutatingCaseId === item.id;
+            const hasTimeline = Boolean(item.timeline?.length);
+            const hasMoreActions = canManageListing || (isActive && hasTimeline) || (isClosed && !item.hasBeenRated);
             const statusLabel = isOpen ? 'Open' : isPaused ? 'Paused' : isActive ? 'In progress' : item.status === 'cancelled' ? 'Cancelled' : 'Resolved';
 
             return (
@@ -272,6 +282,37 @@ export const ActiveCasesView: React.FC<Props> = ({ onPostNewCase }) => {
                       <CaseResolutionControls legalCase={item} />
                     </div>
                   )}
+                  {!!item.timeline?.length && (
+                    <details
+                      open={expandedTimelineCaseId === item.id}
+                      onToggle={(event) => {
+                        if ((event.currentTarget as HTMLDetailsElement).open) setExpandedTimelineCaseId(item.id);
+                        else setExpandedTimelineCaseId((current) => current === item.id ? null : current);
+                      }}
+                      className="mt-3 rounded-lg border border-slate-200 bg-slate-50/70"
+                    >
+                      <summary className="cursor-pointer px-3 py-2.5 text-sm font-semibold text-[#1A365D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1A365D]">
+                        Case timeline · {item.timeline.length} update{item.timeline.length === 1 ? '' : 's'}
+                      </summary>
+                      <ol className="space-y-3 border-t border-slate-200 px-3 py-3">
+                        {[...item.timeline].reverse().map((event) => {
+                          const eventDate = new Date(event.date);
+                          const validDate = Number.isFinite(eventDate.getTime());
+                          return (
+                            <li key={event.id} className="border-l-2 border-[#1A365D]/30 pl-3">
+                              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                                <span className="text-sm font-semibold text-slate-800">{event.title}</span>
+                                <time className="text-xs text-slate-500" dateTime={validDate ? eventDate.toISOString() : undefined}>
+                                  {validDate ? eventDate.toLocaleString() : 'Date unavailable'}
+                                </time>
+                              </div>
+                              {event.description && <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-600">{event.description}</p>}
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </details>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 sm:justify-end">
@@ -306,7 +347,7 @@ export const ActiveCasesView: React.FC<Props> = ({ onPostNewCase }) => {
                     </Button>
                   )}
 
-                  <details className="relative">
+                  {hasMoreActions && <details className="relative">
                     <summary
                       aria-label={`More actions for ${item.title}`}
                       className="flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A365D] [&::-webkit-details-marker]:hidden"
@@ -352,6 +393,18 @@ export const ActiveCasesView: React.FC<Props> = ({ onPostNewCase }) => {
                           </button>
                         </>
                       )}
+                      {isActive && hasTimeline && (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.currentTarget.closest('details')?.removeAttribute('open');
+                            setExpandedTimelineCaseId(item.id);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-[#1A365D] hover:bg-blue-50"
+                        >
+                          <Calendar size={15} /> View case timeline
+                        </button>
+                      )}
                       {isClosed && !item.hasBeenRated && (
                         <button
                           type="button"
@@ -364,16 +417,8 @@ export const ActiveCasesView: React.FC<Props> = ({ onPostNewCase }) => {
                           <Star size={15} /> Rate advocate
                         </button>
                       )}
-                      {isClosed && item.hasBeenRated && (
-                        <div className="flex items-center gap-2 px-3 py-2 text-sm text-emerald-700">
-                          <CheckCircle size={15} /> Rated
-                        </div>
-                      )}
-                      {!canManageListing && !isActive && !isClosed && (
-                        <span className="block px-3 py-2 text-sm text-slate-400">No further actions</span>
-                      )}
                     </div>
-                  </details>
+                  </details>}
                   {isMutating && (
                     <span role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
                       <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-300 border-t-[#1A365D]" />

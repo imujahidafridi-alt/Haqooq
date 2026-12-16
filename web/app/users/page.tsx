@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { UserProfile } from '@/types';
 import { Eye, ShieldCheck, UserCheck, UserMinus, FileText, X, ExternalLink, ShieldAlert, Award, Clock, Mail, Phone } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { CursorPagination } from '@/components/ui/CursorPagination';
 
 const EMPTY_USERS: UserProfile[] = [];
 
@@ -66,12 +67,13 @@ export default function UsersPage() {
   }, [selectedUser]);
 
   const { data: usersResponse, isLoading, isError: usersError } = useQuery<{ users: UserProfile[]; nextCursor: string | null }>({
-    queryKey: ['users', roleFilter, statusFilter, cursor],
+    queryKey: ['users', roleFilter, statusFilter, cursor, search],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (roleFilter) params.set('role', roleFilter);
       if (statusFilter) params.set('status', statusFilter);
       if (cursor) params.set('cursor', cursor);
+      if (search.trim()) params.set('q', search.trim());
       return apiFetch(`/api/users?${params.toString()}`);
     }
   });
@@ -97,15 +99,7 @@ export default function UsersPage() {
     }
   });
 
-  const filteredUsers = useMemo(() => {
-    return users.filter((user) =>
-      [user.displayName, user.email, user.role, user.status]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .includes(search.toLowerCase())
-    );
-  }, [users, search]);
+  const filteredUsers = users;
 
   const columns = [
     { header: 'Name', accessorKey: 'displayName' },
@@ -185,9 +179,9 @@ export default function UsersPage() {
               <input
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search this page..."
-                className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-950/90 px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                onChange={(event) => { setSearch(event.target.value); setCursorStack([null]); }}
+                placeholder="Search all users"
+                className="w-full max-w-sm rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
               />
             </div>
           </div>
@@ -242,7 +236,7 @@ export default function UsersPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={cursorStack.length === 1}
+                    disabled={cursorStack.length === 1 || isLoading}
                     onClick={() => setCursorStack((current) => current.slice(0, -1))}
                   >
                     Previous
@@ -250,7 +244,7 @@ export default function UsersPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={!usersResponse?.nextCursor}
+                    disabled={!usersResponse?.nextCursor || isLoading}
                     onClick={() => {
                       if (usersResponse?.nextCursor) setCursorStack((current) => [...current, usersResponse.nextCursor]);
                     }}

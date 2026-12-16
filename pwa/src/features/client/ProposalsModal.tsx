@@ -89,13 +89,18 @@ export const ProposalsModal: React.FC<Props> = ({ isOpen, onClose, caseId, caseT
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedFilters({
-      search: search.trim(),
-      city: city.trim(),
-      minFee: minFee.trim(),
-      maxFee: maxFee.trim(),
-      minRating: minRating.trim(),
-    }), 300);
+    const timer = window.setTimeout(() => {
+      const nextFilters = {
+        search: search.trim(),
+        city: city.trim(),
+        minFee: minFee.trim(),
+        maxFee: maxFee.trim(),
+        minRating: minRating.trim(),
+      };
+      setDebouncedFilters((current) => Object.keys(nextFilters).every((key) =>
+        current[key as keyof typeof nextFilters] === nextFilters[key as keyof typeof nextFilters]
+      ) ? current : nextFilters);
+    }, 300);
     return () => window.clearTimeout(timer);
   }, [search, city, minFee, maxFee, minRating]);
 

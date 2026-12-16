@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebaseAdmin';
 import { verifyAdminRequest } from '@/lib/server/auth';
 import { buildAuditLogPayload } from '@/lib/server/audit';
+import { getAdminPage, getPageParams } from '@/lib/server/adminPagination';
 
 export const GET = async (request: Request) => {
   const auth = await verifyAdminRequest(request as any);
@@ -9,10 +10,18 @@ export const GET = async (request: Request) => {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const snapshot = await getAdminDb().collection('cases').orderBy('createdAt', 'desc').limit(250).get();
-  const cases = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-
-  return NextResponse.json(cases);
+  const db = getAdminDb();
+  try {
+    const { cursor, search } = getPageParams(request);
+    const collection = db.collection('cases');
+    const page = await getAdminPage(collection, collection.orderBy('createdAt', 'desc'), cursor, search, (doc, term) =>
+      [doc.id, doc.get('title'), doc.get('clientName'), doc.get('clientId'), doc.get('category'), doc.get('status')]
+        .some((value) => typeof value === 'string' && value.toLocaleLowerCase().includes(term))
+    );
+    return NextResponse.json({ cases: page.documents.map((doc) => ({ id: doc.id, ...doc.data() })), nextCursor: page.nextCursor });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not load cases.' }, { status: 400 });
+  }
 };
 
 export const PATCH = async (request: Request) => {

@@ -3,18 +3,25 @@ import { NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebaseAdmin';
 import { verifyAdminRequest } from '@/lib/server/auth';
 import { buildAuditLogPayload } from '@/lib/server/audit';
+import { getAdminPage, getPageParams } from '@/lib/server/adminPagination';
 
 export const GET = async (request: Request) => {
   const auth = await verifyAdminRequest(request as any);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const snapshot = await getAdminDb()
-    .collection('cases')
-    .where('resolution.status', '==', 'disputed')
-    .orderBy('resolution.respondedAt', 'asc')
-    .limit(100)
-    .get();
-  return NextResponse.json(snapshot.docs.map((document) => ({ id: document.id, ...document.data() })));
+  const db = getAdminDb();
+  try {
+    const { cursor, search } = getPageParams(request);
+    const collection = db.collection('cases');
+    const query = collection.where('resolution.status', '==', 'disputed').orderBy('resolution.respondedAt', 'asc');
+    const page = await getAdminPage(collection, query, cursor, search, (doc, term) =>
+      [doc.id, doc.get('title'), doc.get('clientId'), doc.get('assignedLawyerId'), doc.get('resolution.reason'), doc.get('resolution.disputeReason')]
+        .some((value) => typeof value === 'string' && value.toLocaleLowerCase().includes(term))
+    );
+    return NextResponse.json({ disputes: page.documents.map((document) => ({ id: document.id, ...document.data() })), nextCursor: page.nextCursor });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not load disputes.' }, { status: 400 });
+  }
 };
 
 export const POST = async (request: Request) => {

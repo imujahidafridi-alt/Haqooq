@@ -10,6 +10,9 @@ export interface ToastMessage {
 interface UiState {
   activeTab: string;
   setActiveTab: (tab: string) => void;
+  caseTimelineTargetId: string | null;
+  openCaseTimeline: (caseId: string, tab: string) => void;
+  clearCaseTimelineTarget: () => void;
   activeChatId: string | null;
   activeChatTitle: string | null;
   openChat: (chatId: string, title?: string) => void;
@@ -27,6 +30,9 @@ export const useUiStore = create<UiState>()(
     (set) => ({
       activeTab: 'cases',
       setActiveTab: (tab) => set({ activeTab: tab }),
+      caseTimelineTargetId: null,
+      openCaseTimeline: (caseId, tab) => set({ activeTab: tab, caseTimelineTargetId: caseId }),
+      clearCaseTimelineTarget: () => set({ caseTimelineTargetId: null }),
   activeChatId: null,
   activeChatTitle: null,
   openChat: (chatId, title = 'Active Chat') => set({

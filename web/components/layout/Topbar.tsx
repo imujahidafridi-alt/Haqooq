@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { LogOut, Search, Menu } from 'lucide-react';
+import { LogOut, Menu } from 'lucide-react';
 
 interface TopbarProps {
   title: string;
@@ -14,35 +14,29 @@ export const Topbar = ({ title, onMenuClick }: TopbarProps) => {
   const { signOutAdmin } = useAuth();
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 bg-slate-950/85 px-6 py-4 backdrop-blur-xl">
+    <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/95 px-3 py-2.5 backdrop-blur-xl sm:px-5">
       <div className="flex items-center gap-3">
         {onMenuClick && (
           <button
             type="button"
             onClick={onMenuClick}
-            className="inline-flex lg:hidden items-center justify-center p-2.5 rounded-2xl border border-slate-800 bg-slate-900/60 text-slate-400 hover:text-white transition"
+            aria-label="Open navigation"
+            className="inline-flex lg:hidden items-center justify-center rounded-lg border border-slate-800 bg-slate-900/60 p-2 text-slate-300 hover:bg-slate-800 hover:text-white transition"
           >
             <Menu className="h-5 w-5" />
           </button>
         )}
-        <div>
-          <p className="text-xs uppercase tracking-[0.32em] text-slate-500">{title}</p>
-          <h2 className="mt-1 text-2xl font-semibold text-white">Haqooq Governance</h2>
-        </div>
+        <h1 className="text-lg font-semibold text-white sm:text-xl">{title}</h1>
       </div>
       
-      <div className="flex items-center gap-4">
-        <div className="hidden sm:flex items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900/80 px-3 py-2 text-sm text-slate-350">
-          <Search className="h-4 w-4 text-slate-400" />
-          <span>Search directories, operations, and log indexes</span>
-        </div>
+      <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={async () => {
             await signOutAdmin();
             router.push('/login');
           }}
-          className="inline-flex items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-2 text-sm text-slate-200 transition hover:bg-slate-800"
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-200 transition hover:bg-slate-800"
         >
           <LogOut className="h-4 w-4" />
           Sign out

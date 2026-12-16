@@ -9,18 +9,30 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Search, History, Eye, Download, Printer, Filter, ShieldAlert, X, Users, Terminal, Globe, ChevronRight } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { CursorPagination } from '@/components/ui/CursorPagination';
+
+const EMPTY_LOGS: any[] = [];
 
 export default function AuditLogsPage() {
   const [search, setSearch] = useState('');
   const [moduleFilter, setModuleFilter] = useState<string>('all');
   const [dateRange, setDateRange] = useState<'all' | 'today' | 'week' | 'month'>('all');
   const [selectedLog, setSelectedLog] = useState<any | null>(null);
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const cursor = cursors[cursors.length - 1];
 
-  // Fetch governance audit logs
-  const { data: auditLogs = [], isLoading } = useQuery<any[]>({
-    queryKey: ['audit_logs'],
-    queryFn: async () => apiFetch('/api/audit-logs')
+  const { data: auditPage, isLoading } = useQuery<{ logs: any[]; nextCursor: string | null }>({
+    queryKey: ['audit_logs', cursor, search, moduleFilter, dateRange],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (cursor) params.set('cursor', cursor);
+      if (search.trim()) params.set('q', search.trim());
+      if (moduleFilter !== 'all') params.set('module', moduleFilter);
+      if (dateRange !== 'all') params.set('since', String(Date.now() - (dateRange === 'today' ? 1 : dateRange === 'week' ? 7 : 30) * 24 * 60 * 60 * 1000));
+      return apiFetch(`/api/audit-logs?${params.toString()}`);
+    }
   });
+  const auditLogs = auditPage?.logs ?? EMPTY_LOGS;
 
   // Calculate dashboard statistics from logs
   const stats = useMemo(() => {
@@ -36,39 +48,7 @@ export default function AuditLogsPage() {
     return { total, highRisk, activeAdmins, lastLog };
   }, [auditLogs]);
 
-  // Filter logs
-  const filteredLogs = useMemo(() => {
-    return auditLogs.filter((log) => {
-      // 1. Module Filter
-      if (moduleFilter !== 'all' && log.module !== moduleFilter) return false;
-
-      // 2. Date Range Filter
-      if (dateRange !== 'all') {
-        const logDate = new Date(log.timestamp).getTime();
-        const now = Date.now();
-        const oneDay = 24 * 60 * 60 * 1000;
-        if (dateRange === 'today' && now - logDate > oneDay) return false;
-        if (dateRange === 'week' && now - logDate > oneDay * 7) return false;
-        if (dateRange === 'month' && now - logDate > oneDay * 30) return false;
-      }
-
-      // 3. Search Filter
-      const matchesSearch = [
-        log.id,
-        log.adminName,
-        log.action,
-        log.module,
-        log.entityId,
-        log.ipAddress
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .includes(search.toLowerCase());
-
-      return matchesSearch;
-    });
-  }, [auditLogs, search, moduleFilter, dateRange]);
+  const filteredLogs = auditLogs;
 
   const columns = [
     { header: 'ID', accessorKey: 'idShort' },
@@ -166,11 +146,11 @@ export default function AuditLogsPage() {
 
               return (
                 <tr key={key} className="hover:bg-slate-900/40">
-                  <td className="px-4 py-3 font-semibold text-slate-350 font-mono">{key}</td>
-                  <td className="px-4 py-3 text-rose-450 font-mono">
+                  <td className="px-4 py-3 font-semibold text-slate-300 font-mono">{key}</td>
+                  <td className="px-4 py-3 text-rose-400 font-mono">
                     {pVal === undefined ? <span className="text-slate-600 italic">N/A</span> : typeof pVal === 'object' ? JSON.stringify(pVal) : String(pVal)}
                   </td>
-                  <td className="px-4 py-3 text-emerald-450 font-mono font-semibold">
+                  <td className="px-4 py-3 text-emerald-400 font-mono font-semibold">
                     {nVal === undefined ? <span className="text-slate-600 italic">Removed</span> : typeof nVal === 'object' ? JSON.stringify(nVal) : String(nVal)}
                   </td>
                 </tr>
@@ -183,38 +163,38 @@ export default function AuditLogsPage() {
   };
 
   return (
-    <PageShell title="Governance Auditing Trail">
-      <div className="space-y-6 print:space-y-4 print:p-0">
+    <PageShell title="Activity log">
+      <div className="space-y-4 print:space-y-3 print:p-0">
         
         {/* Statistics Banner */}
-        <div className="grid gap-6 md:grid-cols-4 print:hidden">
-          <div className="rounded-3xl border border-slate-800 bg-slate-950/95 p-6 shadow-md">
+        <div className="grid gap-3 md:grid-cols-4 print:hidden">
+          <div className="rounded-xl border border-slate-800 bg-slate-950/95 p-3 shadow-md">
             <div className="flex items-center justify-between mb-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Total Audited Events</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Events on this page</p>
               <History className="h-4 w-4 text-slate-500" />
             </div>
             <p className="text-3xl font-bold text-white">{stats.total}</p>
           </div>
 
-          <div className="rounded-3xl border border-slate-800 bg-slate-950/95 p-6 shadow-md">
+          <div className="rounded-xl border border-slate-800 bg-slate-950/95 p-3 shadow-md">
             <div className="flex items-center justify-between mb-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-rose-500">High-Risk Operations</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-rose-500">Sensitive actions on page</p>
               <ShieldAlert className="h-4 w-4 text-rose-500" />
             </div>
-            <p className="text-3xl font-bold text-rose-450">{stats.highRisk}</p>
+            <p className="text-3xl font-bold text-rose-400">{stats.highRisk}</p>
           </div>
 
-          <div className="rounded-3xl border border-slate-800 bg-slate-950/95 p-6 shadow-md">
+          <div className="rounded-xl border border-slate-800 bg-slate-950/95 p-3 shadow-md">
             <div className="flex items-center justify-between mb-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-brand-500">Active Governance Roles</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-brand-500">Admins on this page</p>
               <Users className="h-4 w-4 text-brand-400" />
             </div>
             <p className="text-3xl font-bold text-brand-400">{stats.activeAdmins}</p>
           </div>
 
-          <div className="rounded-3xl border border-slate-800 bg-slate-950/95 p-6 shadow-md">
+          <div className="rounded-xl border border-slate-800 bg-slate-950/95 p-3 shadow-md">
             <div className="flex items-center justify-between mb-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Latest Event Triggered</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Latest activity shown</p>
               <Terminal className="h-4 w-4 text-slate-500" />
             </div>
             <p className="text-xs font-semibold text-slate-200 mt-2 truncate">
@@ -224,12 +204,12 @@ export default function AuditLogsPage() {
         </div>
 
         {/* Master Log Panel */}
-        <div className="rounded-3xl border border-slate-800 bg-slate-900/95 p-6 shadow-lg print:border-none print:bg-transparent">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/95 p-4 shadow-lg print:border-none print:bg-transparent">
           {/* Header toolbar */}
           <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
             <div>
-              <h2 className="text-xl font-semibold text-white">Administrative Activity Records</h2>
-              <p className="mt-1 text-sm text-slate-400">Review system actions, config changes, and user status audit logs.</p>
+              <h2 className="text-base font-semibold text-white">Recent admin actions</h2>
+              <p className="mt-1 text-sm text-slate-400">Search and review changes made across the platform. Export downloads the current page.</p>
             </div>
             
             {/* Export options */}
@@ -252,8 +232,8 @@ export default function AuditLogsPage() {
               <input
                 type="search"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search logs by admin, IP, actions..."
+                onChange={(e) => { setSearch(e.target.value); setCursors([null]); }}
+                placeholder="Search admin, action, or record"
                 className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
               />
             </div>
@@ -266,7 +246,7 @@ export default function AuditLogsPage() {
                 <span className="text-slate-500">Module:</span>
                 <select
                   value={moduleFilter}
-                  onChange={(e) => setModuleFilter(e.target.value)}
+                  onChange={(e) => { setModuleFilter(e.target.value); setCursors([null]); }}
                   className="bg-transparent font-semibold focus:outline-none text-white cursor-pointer"
                 >
                   <option value="all">All Modules</option>
@@ -283,7 +263,7 @@ export default function AuditLogsPage() {
                 <span className="text-slate-500">Period:</span>
                 <select
                   value={dateRange}
-                  onChange={(e) => setDateRange(e.target.value as any)}
+                  onChange={(e) => { setDateRange(e.target.value as any); setCursors([null]); }}
                   className="bg-transparent font-semibold focus:outline-none text-white cursor-pointer"
                 >
                   <option value="all">All Time</option>
@@ -297,7 +277,7 @@ export default function AuditLogsPage() {
 
           {/* Table */}
           {isLoading ? (
-            <div className="h-80 animate-pulse rounded-3xl bg-slate-950/50" />
+            <div className="h-56 animate-pulse rounded-xl bg-slate-950/50" />
           ) : (
             <DataTable
               columns={columns as any}
@@ -307,14 +287,14 @@ export default function AuditLogsPage() {
                 adminName: (
                   <div className="flex flex-col">
                     <span className="font-semibold text-white">{log.adminName || 'Admin'}</span>
-                    <span className="text-xs text-slate-550 capitalize">{log.adminRole || 'admin'}</span>
+                    <span className="text-xs text-slate-500 capitalize">{log.adminRole || 'admin'}</span>
                   </div>
                 ),
                 actionBadge: (
                   <span className={`inline-flex rounded-xl px-2.5 py-0.5 text-xs font-bold ${
-                    log.action === 'COMMUNICATION_SPY' ? 'bg-amber-500/10 text-amber-450 border border-amber-500/10' :
-                    log.action === 'USER_VERIFY' ? 'bg-emerald-500/10 text-emerald-450' :
-                    log.action === 'USER_SUSPEND' ? 'bg-rose-500/15 text-rose-450' :
+                    log.action === 'COMMUNICATION_SPY' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/10' :
+                    log.action === 'USER_VERIFY' ? 'bg-emerald-500/10 text-emerald-400' :
+                    log.action === 'USER_SUSPEND' ? 'bg-rose-500/15 text-rose-400' :
                     'bg-indigo-500/10 text-indigo-400'
                   }`}>
                     {log.action}
@@ -335,6 +315,8 @@ export default function AuditLogsPage() {
               }))}
             />
           )}
+          {!isLoading && filteredLogs.length === 0 && <p className="py-6 text-center text-sm text-slate-400">No activity matches these filters.</p>}
+          <div className="mt-3"><CursorPagination page={cursors.length} hasPrevious={cursors.length > 1} hasNext={Boolean(auditPage?.nextCursor)} isLoading={isLoading} resultCount={filteredLogs.length} resultLabel="events" onPrevious={() => setCursors((items) => items.slice(0, -1))} onNext={() => { if (auditPage?.nextCursor) setCursors((items) => [...items, auditPage.nextCursor]); }} /></div>
         </div>
       </div>
 
@@ -360,9 +342,9 @@ export default function AuditLogsPage() {
                     <div>
                       <h3 className="text-xl font-bold text-white flex items-center gap-2">
                         <Terminal className="h-5 w-5 text-brand-400" />
-                        Audit Trace Details
+                        Activity details
                       </h3>
-                      <p className="text-xs text-slate-400 mt-1 font-mono">Trace ID: {selectedLog.id}</p>
+                      <p className="text-xs text-slate-400 mt-1 font-mono">Record ID: {selectedLog.id}</p>
                     </div>
                     <button
                       onClick={() => setSelectedLog(null)}
@@ -375,7 +357,7 @@ export default function AuditLogsPage() {
                   {/* Metadata Cards */}
                   <div className="grid grid-cols-2 gap-4">
                     <div className="rounded-2xl border border-slate-800 bg-slate-950/50 p-4 space-y-1.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Operation Actor</span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Changed by</span>
                       <p className="text-sm font-semibold text-white">{selectedLog.adminName || 'Admin'}</p>
                       <p className="text-xs text-slate-400 font-mono">UID: {selectedLog.adminId || 'N/A'}</p>
                       <span className="inline-flex rounded-lg bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-400 capitalize">
@@ -384,10 +366,10 @@ export default function AuditLogsPage() {
                     </div>
 
                     <div className="rounded-2xl border border-slate-800 bg-slate-950/50 p-4 space-y-1.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Target Entity</span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Affected item</span>
                       <p className="text-sm font-semibold text-white capitalize">{selectedLog.entityType || 'N/A'}</p>
-                      <p className="text-xs text-slate-450 font-mono">ID: {selectedLog.entityId || 'N/A'}</p>
-                      <p className="text-xs text-slate-450 flex items-center gap-1 font-semibold text-amber-500">
+                      <p className="text-xs text-slate-400 font-mono">ID: {selectedLog.entityId || 'N/A'}</p>
+                      <p className="text-xs text-slate-400 flex items-center gap-1 font-semibold text-amber-500">
                         <Globe className="h-3.5 w-3.5" />
                         IP: {selectedLog.ipAddress || '127.0.0.1'}
                       </p>
@@ -396,7 +378,7 @@ export default function AuditLogsPage() {
 
                   {/* User Agent */}
                   <div className="rounded-2xl border border-slate-800 bg-slate-950/50 p-4">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">User-Agent Device Info</span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Device and browser</span>
                     <p className="text-xs font-mono text-slate-400 break-words leading-relaxed">
                       {selectedLog.userAgent || 'Unknown'}
                     </p>
@@ -405,8 +387,8 @@ export default function AuditLogsPage() {
                   {/* Reasons if any */}
                   {selectedLog.reason && (
                     <div className="rounded-2xl border border-rose-900/30 bg-rose-950/10 p-4">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-rose-400 block mb-1">Administrative Remarks / Reason</span>
-                      <p className="text-xs text-rose-350 italic">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-rose-400 block mb-1">Reason</span>
+                      <p className="text-xs text-rose-300 italic">
                         &ldquo;{selectedLog.reason}&rdquo;
                       </p>
                     </div>
@@ -414,17 +396,17 @@ export default function AuditLogsPage() {
 
                   {/* Payload Differences */}
                   <div className="space-y-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">State Differences (Payload Audit)</span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">What changed</span>
                     {renderDiffTable(selectedLog.previousValue, selectedLog.newValue)}
                   </div>
 
                   {/* Raw JSON Accordion */}
                   <details className="group rounded-2xl border border-slate-800 bg-slate-950/30 overflow-hidden text-xs">
                     <summary className="px-4 py-3 font-semibold text-slate-400 cursor-pointer hover:bg-slate-900/40 select-none flex items-center justify-between">
-                      <span>View Raw Audit JSON Payload</span>
+                      <span>More event data</span>
                       <ChevronRight className="h-4 w-4 transition-transform group-open:rotate-90 text-slate-500" />
                     </summary>
-                    <pre className="p-4 bg-slate-950 text-slate-350 overflow-x-auto font-mono text-[10px] leading-relaxed border-t border-slate-850">
+                    <pre className="p-4 bg-slate-950 text-slate-300 overflow-x-auto font-mono text-[10px] leading-relaxed border-t border-slate-850">
                       {JSON.stringify(selectedLog, null, 2)}
                     </pre>
                   </details>
@@ -432,7 +414,7 @@ export default function AuditLogsPage() {
 
                 <div className="border-t border-slate-800 pt-4 flex justify-end">
                   <Button variant="outline" size="sm" onClick={() => setSelectedLog(null)}>
-                    Dismiss Details
+                    Close
                   </Button>
                 </div>
               </div>

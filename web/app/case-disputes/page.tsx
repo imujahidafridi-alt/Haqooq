@@ -6,6 +6,7 @@ import { AlertTriangle, CheckCircle2, RotateCcw } from 'lucide-react';
 import { PageShell } from '@/components/layout/PageShell';
 import { apiFetch } from '@/lib/api';
 import toast from 'react-hot-toast';
+import { CursorPagination } from '@/components/ui/CursorPagination';
 
 interface CaseDispute {
   id: string;
@@ -36,10 +37,18 @@ const formatDate = (timestamp?: number) => (
 export default function CaseDisputesPage() {
   const [decisionForm, setDecisionForm] = useState<DecisionForm | null>(null);
   const [reason, setReason] = useState('');
+  const [search, setSearch] = useState('');
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const cursor = cursors[cursors.length - 1];
   const queryClient = useQueryClient();
-  const disputes = useQuery<CaseDispute[]>({
-    queryKey: ['case-disputes'],
-    queryFn: () => apiFetch('/api/case-disputes'),
+  const disputes = useQuery<{ disputes: CaseDispute[]; nextCursor: string | null }>({
+    queryKey: ['case-disputes', cursor, search],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (cursor) params.set('cursor', cursor);
+      if (search.trim()) params.set('q', search.trim());
+      return apiFetch(`/api/case-disputes?${params.toString()}`);
+    },
   });
   const decide = useMutation({
     mutationFn: (input: { caseId: string; decision: DecisionForm['decision']; reason: string }) =>
@@ -71,14 +80,15 @@ export default function CaseDisputesPage() {
   return (
     <PageShell title="Resolution disputes">
       <div className="space-y-5">
-        <div className="rounded-3xl border border-slate-800 bg-slate-900/95 p-6">
+        <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/95 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-1 h-5 w-5 shrink-0 text-amber-400" />
             <div>
-              <h2 className="text-xl font-semibold text-white">Cases awaiting review</h2>
-              <p className="mt-1 text-sm text-slate-400">Review both participants’ reasons before recording a final case decision.</p>
+              <h2 className="text-base font-semibold text-white">Cases awaiting review</h2>
+              <p className="mt-1 text-sm text-slate-400">Read both sides and record your decision.</p>
             </div>
           </div>
+          <input aria-label="Search cases awaiting review" type="search" value={search} onChange={(event) => { setSearch(event.target.value); setCursors([null]); }} placeholder="Search case, client, lawyer, or reason" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-brand-500 focus:outline-none sm:max-w-sm" />
         </div>
 
         {disputes.isLoading ? (
@@ -88,14 +98,14 @@ export default function CaseDisputesPage() {
             Could not load resolution disputes. {disputes.error.message}
             <button type="button" className="ml-2 underline" onClick={() => void disputes.refetch()}>Retry</button>
           </div>
-        ) : disputes.data?.length ? (
-          disputes.data.map((item) => (
-            <article key={item.id} className="rounded-3xl border border-slate-800 bg-slate-900/95 p-6">
+        ) : disputes.data?.disputes.length ? (
+          disputes.data.disputes.map((item) => (
+            <article key={item.id} className="rounded-xl border border-slate-800 bg-slate-900/95 p-4">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">Disputed resolution</p>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">Needs review</p>
                   <h3 className="mt-2 text-lg font-semibold text-white">{item.title || 'Untitled matter'}</h3>
-                  <p className="mt-1 text-xs text-slate-500">Case ID: {item.id}</p>
+                  <p className="mt-1 text-xs text-slate-500">Reference: {item.id}</p>
                 </div>
                 <p className="text-xs text-slate-400">Disputed {formatDate(item.resolution?.respondedAt)}</p>
               </div>
@@ -133,10 +143,9 @@ export default function CaseDisputesPage() {
             </article>
           ))
         ) : (
-          <div className="rounded-3xl border border-slate-800 bg-slate-900/95 p-10 text-center text-sm text-slate-400">
-            No resolution disputes are awaiting review.
-          </div>
+          <div className="rounded-xl border border-slate-800 bg-slate-900/95 p-8 text-center text-sm text-slate-400">No cases match this search.</div>
         )}
+        <CursorPagination page={cursors.length} hasPrevious={cursors.length > 1} hasNext={Boolean(disputes.data?.nextCursor)} isLoading={disputes.isLoading} resultCount={disputes.data?.disputes.length || 0} resultLabel="cases" onPrevious={() => setCursors((items) => items.slice(0, -1))} onNext={() => { if (disputes.data?.nextCursor) setCursors((items) => [...items, disputes.data.nextCursor]); }} />
       </div>
 
       {decisionForm && (

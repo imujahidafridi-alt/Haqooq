@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebaseAdmin';
 import { verifyAdminRequest } from '@/lib/server/auth';
 import { AggregateField } from 'firebase-admin/firestore';
+import { getAdminPage, getPageParams } from '@/lib/server/adminPagination';
 
 export const GET = async (request: Request) => {
   const auth = await verifyAdminRequest(request as any);
@@ -10,22 +11,24 @@ export const GET = async (request: Request) => {
   }
 
   const db = getAdminDb();
-  const cursor = new URL(request.url).searchParams.get('cursor');
-  if (cursor && (cursor.includes('/') || cursor.length > 300)) return NextResponse.json({ error: 'Invalid cursor.' }, { status: 400 });
-  let query = db.collection('transactions').orderBy('timestamp', 'desc');
-  if (cursor) {
-    const previous = await db.collection('transactions').doc(cursor).get();
-    if (!previous.exists) return NextResponse.json({ error: 'The previous page is no longer available.' }, { status: 400 });
-    query = query.startAfter(previous);
+  let page;
+  try {
+    const { cursor, search } = getPageParams(request);
+    const collection = db.collection('transactions');
+    page = await getAdminPage(collection, collection.orderBy('timestamp', 'desc'), cursor, search, (doc, term) =>
+      [doc.id, doc.get('userId'), doc.get('type'), doc.get('status'), doc.get('description'), doc.get('reference')]
+        .some((value) => typeof value === 'string' && value.toLocaleLowerCase().includes(term))
+    );
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not load transactions.' }, { status: 400 });
   }
   const [snapshot, total, revenue, pending] = await Promise.all([
-    query.limit(51).get(),
+    Promise.resolve(page.documents),
     db.collection('transactions').count().get(),
     db.collection('transactions').where('type', '==', 'credit_purchase').where('status', '==', 'completed').aggregate({ amount: AggregateField.sum('amount') }).get(),
     db.collection('credit_purchases').where('status', '==', 'pending').count().get(),
   ]);
-  const page = snapshot.docs.slice(0, 50);
-  const transactions = page.map((doc) => ({ id: doc.id, ...doc.data() }));
+  const transactions = snapshot.map((doc) => ({ id: doc.id, ...doc.data() }));
 
-  return NextResponse.json({ transactions, nextCursor: snapshot.size > 50 ? page[page.length - 1].id : null, total: total.data().count, revenue: revenue.data().amount || 0, pendingPurchases: pending.data().count });
+  return NextResponse.json({ transactions, nextCursor: page.nextCursor, total: total.data().count, revenue: revenue.data().amount || 0, pendingPurchases: pending.data().count });
 };

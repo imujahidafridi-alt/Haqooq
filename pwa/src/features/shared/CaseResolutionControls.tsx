@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { AlertTriangle, CheckCircle, RotateCcw } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
@@ -35,11 +35,11 @@ export const CaseResolutionControls: React.FC<Props> = ({ legalCase }) => {
   const hasOpenRequest = isPending && Boolean(resolution?.requestedBy);
   const requiresReason = dialogAction === 'request_resolution' || dialogAction === 'dispute_resolution';
 
-  const closeDialog = () => {
+  const closeDialog = useCallback(() => {
     if (isSubmitting) return;
     setDialogAction(null);
     setReason('');
-  };
+  }, [isSubmitting]);
 
   const submitAction = async () => {
     if (!dialogAction || !user || isSubmitting) return;
@@ -167,13 +167,19 @@ export const CaseResolutionControls: React.FC<Props> = ({ legalCase }) => {
               </p>
               <textarea
                 rows={4}
+                required
+                minLength={10}
                 maxLength={2000}
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
                 placeholder={dialogAction === 'dispute_resolution' ? 'Reason for disputing' : 'Completion summary'}
+                aria-describedby="resolution-reason-help"
                 className="w-full resize-y rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#1A365D] focus:ring-2 focus:ring-[#1A365D]/15"
               />
-              <p className="text-right text-xs text-slate-400">{reason.length}/2000</p>
+              <p id="resolution-reason-help" className="flex justify-between gap-3 text-xs text-slate-500">
+                <span>Enter at least 10 characters.</span>
+                <span>{reason.length}/2000</span>
+              </p>
             </>
           )}
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
@@ -184,7 +190,7 @@ export const CaseResolutionControls: React.FC<Props> = ({ legalCase }) => {
               type="button"
               variant={dialogAction === 'dispute_resolution' ? 'danger' : 'primary'}
               loading={isSubmitting}
-              disabled={!dialogAction}
+              disabled={!dialogAction || (requiresReason && reason.trim().length < 10)}
               onClick={() => void submitAction()}
             >
               {dialogAction ? actionLabels[dialogAction] : 'Continue'}

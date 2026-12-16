@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebaseAdmin';
 import { verifyAdminRequest } from '@/lib/server/auth';
+import { getAdminPage, getPageParams } from '@/lib/server/adminPagination';
 
 export const GET = async (request: Request) => {
   const auth = await verifyAdminRequest(request as any);
@@ -9,9 +10,22 @@ export const GET = async (request: Request) => {
   }
 
   const db = getAdminDb();
-  const snapshot = await db.collection('chats').orderBy('updatedAt', 'desc').limit(200).get();
+  let page;
+  try {
+    const { cursor, search } = getPageParams(request);
+    const collection = db.collection('chats');
+    page = await getAdminPage(collection, collection.orderBy('updatedAt', 'desc'), cursor, search, (doc, term) => {
+      const participants = doc.get('participants');
+      const metadata = doc.get('metadata') || {};
+      return [doc.id, doc.get('caseId'), doc.get('type'), doc.get('status'), metadata.caseTitle,
+        ...(Array.isArray(participants) ? participants : [])]
+        .some((value) => typeof value === 'string' && value.toLocaleLowerCase().includes(term));
+    });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not load conversations.' }, { status: 400 });
+  }
   
-  const rawChats = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+  const rawChats = page.documents.map(doc => ({ id: doc.id, ...doc.data() as any }));
 
   // Collect distinct participant UIDs and caseIds
   const participantUids = new Set<string>();
@@ -76,5 +90,5 @@ export const GET = async (request: Request) => {
     };
   });
 
-  return NextResponse.json(chats);
+  return NextResponse.json({ chats, nextCursor: page.nextCursor });
 };

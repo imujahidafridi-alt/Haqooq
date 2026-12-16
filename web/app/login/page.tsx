@@ -98,7 +98,7 @@ export default function LoginPage() {
           />
           
           <div className="space-y-2">
-            <label className="block text-sm font-medium text-slate-350">Password</label>
+            <label className="block text-sm font-medium text-slate-300">Password</label>
             <div className="relative">
               <input
                 type={showPassword ? 'text' : 'password'}

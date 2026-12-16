@@ -139,18 +139,27 @@ export default async function handler(req: any, res: any) {
 
     const selectedDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
     const lawyerSummaries = new Map<string, ReturnType<typeof publicLawyerSummary>>();
-    const loadLawyerSummary = async (proposalDoc: FirebaseFirestore.QueryDocumentSnapshot) => {
-      const lawyerId = typeof proposalDoc.get('lawyerId') === 'string' ? proposalDoc.get('lawyerId') : '';
-      if (!lawyerId) return null;
-      const cached = lawyerSummaries.get(lawyerId);
-      if (cached) return cached;
-      let profileSnapshot = await db.collection('public_profiles').doc(lawyerId).get();
-      if (!profileSnapshot.exists) {
-        profileSnapshot = await db.collection('users').doc(lawyerId).get();
-      }
-      const summary = publicLawyerSummary(lawyerId, profileSnapshot.data() || {});
-      lawyerSummaries.set(lawyerId, summary);
-      return summary;
+    const loadLawyerSummaries = async (proposalDocs: FirebaseFirestore.QueryDocumentSnapshot[]) => {
+      const lawyerIds = [...new Set(proposalDocs
+        .map((proposalDoc) => proposalDoc.get('lawyerId'))
+        .filter((lawyerId): lawyerId is string => typeof lawyerId === 'string' && Boolean(lawyerId)))]
+        .filter((lawyerId) => !lawyerSummaries.has(lawyerId));
+      if (lawyerIds.length === 0) return;
+
+      // Fetch each collection in a single Firestore RPC instead of making one
+      // network round trip per lawyer profile.
+      const publicSnapshots = await db.getAll(...lawyerIds.map((id) => db.collection('public_profiles').doc(id)));
+      const missingIds = lawyerIds.filter((_, index) => !publicSnapshots[index].exists);
+      const userSnapshots = missingIds.length
+        ? await db.getAll(...missingIds.map((id) => db.collection('users').doc(id)))
+        : [];
+      const userById = new Map(missingIds.map((id, index) => [id, userSnapshots[index]]));
+      lawyerIds.forEach((id, index) => {
+        const publicSnapshot = publicSnapshots[index];
+        const fallbackSnapshot = userById.get(id);
+        const profile = publicSnapshot.exists ? publicSnapshot.data() : fallbackSnapshot?.data();
+        lawyerSummaries.set(id, publicLawyerSummary(id, profile || {}));
+      });
     };
     const matchesFilters = (proposalDoc: FirebaseFirestore.QueryDocumentSnapshot, summary: ReturnType<typeof publicLawyerSummary> | null) => {
       const bidAmount = proposalDoc.get('bidAmount');
@@ -185,9 +194,7 @@ export default async function handler(req: any, res: any) {
         if (page.empty) break;
 
         const mustCheckProfile = Boolean(search || city || minRating !== undefined);
-        const pageProfiles = mustCheckProfile
-          ? await Promise.all(page.docs.map(loadLawyerSummary))
-          : [];
+        if (mustCheckProfile) await loadLawyerSummaries(page.docs);
         for (let index = 0; index < page.docs.length; index += 1) {
           const proposalDoc = page.docs[index];
           lastScanned = proposalDoc;
@@ -196,7 +203,10 @@ export default async function handler(req: any, res: any) {
             ? matter.get('acceptedProposalId') === proposalDoc.id ? 'accepted' : 'rejected'
             : rawStatus;
           const statusMatches = status === 'all' || effectiveStatus === status;
-          const summary = mustCheckProfile ? pageProfiles[index] : null;
+          const lawyerId = proposalDoc.get('lawyerId');
+          const summary = mustCheckProfile && typeof lawyerId === 'string'
+            ? lawyerSummaries.get(lawyerId) || null
+            : null;
           if (statusMatches && matchesFilters(proposalDoc, summary)) selectedDocs.push(proposalDoc);
           if (selectedDocs.length === PAGE_SIZE) {
             hasMore = page.docs[page.docs.length - 1].id !== proposalDoc.id || page.size === QUERY_CHUNK_SIZE;
@@ -220,10 +230,11 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    const items = await Promise.all(selectedDocs.map(async (proposalDoc) => {
+    await loadLawyerSummaries(selectedDocs);
+    const items = selectedDocs.map((proposalDoc) => {
       const data = proposalDoc.data();
       const lawyerId = typeof data.lawyerId === 'string' ? data.lawyerId : '';
-      const lawyer = await loadLawyerSummary(proposalDoc);
+      const lawyer = lawyerSummaries.get(lawyerId) || null;
 
       let proposalStatus = data.status as ProposalStatus;
       if (proposalStatus === 'pending' && matter.get('status') !== 'open' &&
@@ -243,7 +254,7 @@ export default async function handler(req: any, res: any) {
         revisionHistory: publicRevisionHistory(data.revisionHistory),
         lawyerSummary: lawyer,
       };
-    }));
+    });
 
     const lastValue = lastScanned?.get(sortField);
     const nextCursor = hasMore && typeof lastValue === 'number' && lastScanned

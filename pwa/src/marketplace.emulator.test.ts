@@ -261,7 +261,7 @@ suite('Vercel marketplace endpoints against Firestore emulator', () => {
     const assigned = (await db.collection('cases').doc(caseId).get()).get('assignedLawyerId');
     expect((await invoke(updateCase, assigned, { caseId, action: 'milestone', title: 'Hearing', description: 'Scheduled' })).status).toBe(200);
     const notices = await db.collection('notifications').where('caseId', '==', caseId).get();
-    expect(notices.docs.some(doc => doc.get('userId') === client && doc.get('title') === 'Case update')).toBe(true);
+    expect(notices.docs.some(doc => doc.get('userId') === client && doc.get('title') === 'New case timeline update' && doc.get('body') === 'Hearing: Scheduled')).toBe(true);
   });
   it('refunds each spam-case bid once, even if moderators retry concurrently', async () => {
     const spamCase = `spam-${id}`;

@@ -1,5 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+
+let openModalCount = 0;
+let previousBodyOverflow = '';
 
 interface ModalProps {
   isOpen: boolean;
@@ -18,6 +22,8 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidth = '540px',
   className = '',
 }) => {
+  const titleId = useId();
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -25,18 +31,23 @@ export const Modal: React.FC<ModalProps> = ({
       if (e.key === 'Escape') onClose();
     };
 
-    document.body.style.overflow = 'hidden';
+    if (openModalCount === 0) {
+      previousBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    openModalCount += 1;
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.style.overflow = '';
+      openModalCount = Math.max(0, openModalCount - 1);
+      if (openModalCount === 0) document.body.style.overflow = previousBodyOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal((
     <div
       className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-fade-in"
       onClick={(e) => {
@@ -44,12 +55,15 @@ export const Modal: React.FC<ModalProps> = ({
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
         className={`bg-white rounded-2xl shadow-2xl border border-slate-200/90 w-full overflow-hidden flex flex-col my-auto max-h-[92vh] ${className}`}
         style={{ maxWidth }}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50">
-          <div className="text-lg font-bold text-slate-900 tracking-tight">{title}</div>
+          <div id={titleId} className="text-lg font-bold text-slate-900 tracking-tight">{title}</div>
           <button
             type="button"
             onClick={onClose}
@@ -64,5 +78,5 @@ export const Modal: React.FC<ModalProps> = ({
         <div className="p-6 overflow-y-auto">{children}</div>
       </div>
     </div>
-  );
+  ), document.body);
 };

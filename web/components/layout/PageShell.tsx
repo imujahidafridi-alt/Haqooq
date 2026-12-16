@@ -34,7 +34,7 @@ export const PageShell = ({ title, children }: { title: string; children: React.
           <p className="text-xs uppercase tracking-[0.4em] text-amber-500 font-semibold">Unauthorized</p>
           <h1 className="mt-3 text-2xl font-bold text-white">Administrator Access Required</h1>
           <p className="mt-3 text-sm text-slate-300">
-            This governance workflow requires verified platform administrator credentials.
+            Sign in with an administrator account to use this page.
           </p>
           <div className="mt-6 flex flex-col gap-3">
             <button
@@ -66,7 +66,7 @@ export const PageShell = ({ title, children }: { title: string; children: React.
         <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
         <main className="flex-1 min-w-0">
           <Topbar title={title} onMenuClick={() => setSidebarOpen(true)} />
-          <div className="px-4 py-6 sm:px-6 sm:py-8">{children}</div>
+          <div className="mx-auto w-full max-w-[1680px] px-3 py-4 sm:px-5 sm:py-5">{children}</div>
         </main>
       </div>
     </div>

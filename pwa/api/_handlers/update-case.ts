@@ -226,11 +226,15 @@ export default async function handler(req: any, res: any) {
       }
       const recipient = isClient ? matter.get('assignedLawyerId') : matter.get('clientId');
       if (typeof recipient === 'string' && recipient) {
+        const isTimelineUpdate = action === 'milestone';
+        const notificationBody = isTimelineUpdate && description.trim()
+          ? `${event.title}: ${description.trim().slice(0, 400)}`
+          : event.title;
         tx.create(db.collection('notifications').doc(), {
           userId: recipient,
-          title: 'Case update',
-          body: event.title,
-          message: event.title,
+          title: isTimelineUpdate ? 'New case timeline update' : 'Case update',
+          body: notificationBody,
+          message: notificationBody,
           caseId,
           read: false,
           createdAt: now,
