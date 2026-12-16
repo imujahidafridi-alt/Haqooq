@@ -4,7 +4,6 @@ import { useUIStore } from './store/uiStore';
 import { ResponsiveLayout } from './components/layout/ResponsiveLayout';
 import { ToastContainer } from './components/common/ToastContainer';
 import { LoadingSpinner } from './components/common/LoadingSpinner';
-import { Scale } from 'lucide-react';
 
 // Auth Views
 import { LandingView } from './features/landing/LandingView';
@@ -124,32 +123,9 @@ export const App: React.FC = () => {
     return (
       <div className="min-h-screen w-full flex flex-col items-center justify-center bg-slate-950 bg-[radial-gradient(ellipse_at_50%_0%,#1A365D_0%,#020617_80%)] text-white p-6">
         <div className="flex flex-col items-center gap-4 animate-fade-in">
-          <div className="relative">
-            <div className="absolute -inset-1 rounded-2xl bg-gradient-to-r from-[#C5A880] to-blue-500 opacity-30 blur-md animate-pulse" />
-            
-            <div className="relative w-16 h-16 rounded-2xl bg-[#1A365D] border border-white/10 flex items-center justify-center shadow-2xl">
-              <img
-                src="/logo.png"
-                alt="Haqooq Legal Portal"
-                className="w-12 h-12 rounded-xl object-contain"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                  const fallback = e.currentTarget.parentElement?.querySelector('.fallback-icon');
-                  if (fallback) (fallback as HTMLElement).style.display = 'flex';
-                }}
-              />
-              <div className="fallback-icon hidden items-center justify-center text-[#C5A880]">
-                <Scale size={32} />
-              </div>
-            </div>
-          </div>
-
           <div className="text-center space-y-1">
-            <h1 className="text-2xl font-black tracking-tight text-white flex items-center justify-center gap-2">
-              <span>Haqooq</span>
-              <span className="text-xs font-bold text-[#C5A880] bg-white/10 border border-[#C5A880]/30 px-1.5 py-0.5 rounded tracking-widest uppercase">
-                Legal
-              </span>
+            <h1 className="text-2xl font-black tracking-tight text-white">
+              Haqooq<span className="text-[#C5A880]">.Online</span>
             </h1>
             <p className="text-xs text-slate-400">
               Empowering Your Legal Rights Across Pakistan

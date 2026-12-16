@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { doc, getDoc, updateDoc, deleteDoc, collection, query, where, getCountFromServer } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { uploadFile } from '../../../services/blobService';
 import { EmailAuthProvider, reauthenticateWithCredential, sendEmailVerification, deleteUser } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import * as ImagePicker from 'expo-image-picker';
@@ -186,15 +186,12 @@ export const ProfileScreen = () => {
       if (result.canceled || !result.assets[0]?.uri) return;
 
       setIsUploadingAvatar(true);
-      const { uri } = result.assets[0];
+      const { uri, mimeType } = result.assets[0];
 
       const response = await fetch(uri);
       const blob = await response.blob();
 
-      // Deterministic path: /avatars/{userId}/profile.jpg
-      const storageRef = ref(storage, `avatars/${user.id}/profile.jpg`);
-      await uploadBytes(storageRef, blob, { contentType: 'image/jpeg' });
-      const downloadUrl = await getDownloadURL(storageRef);
+      const { url: downloadUrl } = await uploadFile('avatar', blob, mimeType || blob.type || 'image/jpeg');
 
       // Update Firestore
       await updateDoc(doc(db, 'users', user.id), { photoURL: downloadUrl });

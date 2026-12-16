@@ -1,5 +1,7 @@
+import { getPrivateFileUrl } from '../../services/blobService';
 import React, { useState, useEffect } from 'react';
 import { useAuthStore } from '../../store/authStore';
+import { useUIStore } from '../../store/uiStore';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { Badge } from '../../components/common/Badge';
@@ -13,6 +15,7 @@ import { CreditPurchase } from '../../types/models';
 
 export const ProServicesView: React.FC = () => {
   const { user } = useAuthStore();
+  const { addToast } = useUIStore();
   const [activeTab, setActiveTab] = useState<'plans' | 'history'>('plans');
   const [selectedPlan, setSelectedPlan] = useState<{
     name: string;
@@ -355,7 +358,18 @@ export const ProServicesView: React.FC = () => {
 
                   {tx.proofUrl && (
                     <div className="pt-1">
-                      <a
+                      {tx.proofUrl.startsWith('blob:') ? (
+                        <button type="button" className="text-xs text-[#1A365D] hover:underline inline-flex items-center gap-1 font-semibold"
+                          onClick={async () => {
+                            const tab = window.open('about:blank', '_blank');
+                            if (!tab) { addToast('Allow pop-ups to view the receipt.', 'error'); return; }
+                            tab.opener = null;
+                            try { tab.location.href = await getPrivateFileUrl(tx.proofUrl!.slice(5)); }
+                            catch { tab.close(); addToast('Could not open the receipt.', 'error'); }
+                          }}>
+                          <ExternalLink size={12} /> View Uploaded Receipt
+                        </button>
+                      ) : <a
                         href={tx.proofUrl}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -363,7 +377,7 @@ export const ProServicesView: React.FC = () => {
                       >
                         <ExternalLink size={12} />
                         <span>View Uploaded Receipt</span>
-                      </a>
+                      </a>}
                     </div>
                   )}
                 </Card>

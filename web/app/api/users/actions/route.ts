@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebaseAdmin';
 import { verifyAdminRequest } from '@/lib/server/auth';
 import { buildAuditLogPayload } from '@/lib/server/audit';
@@ -105,17 +106,37 @@ export const POST = async (request: Request) => {
   // 1. Update user profile status
   batch.update(userRef, {
     status: newStatus,
-    ...(action === 'verify' ? { verifiedAt: Date.now(), verifiedBy: auth.uid, verificationMethod: 'manual_bar_council' } : {}),
-    ...((action === 'reject' || action === 'more_info') && !application ? { rejectionReason: reason } : {}),
+    ...(action === 'verify' ? {
+      verifiedAt: Date.now(), verifiedBy: auth.uid, verificationMethod: 'manual_bar_council',
+      rejectionReason: FieldValue.delete()
+    } : {}),
+    ...((action === 'reject' || action === 'more_info') ? { rejectionReason: String(reason).trim() } : {}),
     ...(action === 'suspend' && oldStatus !== 'suspended' ? { statusBeforeSuspension: oldStatus } : {})
   }, { lastUpdateTime: userSnap.updateTime! });
 
+  const isVerificationDecision = ['verify', 'reject', 'more_info'].includes(action);
   if (verificationSnap.exists && ['verify', 'reject', 'more_info'].includes(action)) {
     batch.update(verificationRef, {
       status: action === 'verify' ? 'approved' : action === 'reject' ? 'rejected' : 'more_info',
-      reviewReason: reason || null, verificationSource: verificationSource || null,
+      reviewReason: action === 'verify' ? null : String(reason).trim(),
+      verificationSource: action === 'verify' ? String(verificationSource || '').trim() : null,
       reviewNotes: reviewNotes || null, reviewedBy: auth.uid, reviewedAt: Date.now()
     }, { lastUpdateTime: verificationSnap.updateTime! });
+  }
+  if (isVerificationDecision) {
+    batch.set(verificationRef.collection('history').doc(), {
+      type: action,
+      actorId: auth.uid,
+      createdAt: Date.now(),
+      previousUserStatus: oldStatus,
+      userStatus: newStatus,
+      previousApplicationStatus: application?.status || null,
+      applicationStatus: action === 'verify' ? 'approved' : action === 'reject' ? 'rejected' : 'more_info',
+      reason: action === 'verify' ? null : String(reason).trim(),
+      verificationSource: action === 'verify' ? String(verificationSource || '').trim() : null,
+      reviewNotes: reviewNotes || null,
+      documentPath: application?.documentPath || userData.credentialUrl || null
+    });
   }
 
   // 2. Commit log into append-only governance trail

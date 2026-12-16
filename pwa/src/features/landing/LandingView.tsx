@@ -32,29 +32,9 @@ interface Props {
 }
 
 const BrandMark: React.FC = () => (
-  <div className="flex items-center gap-2.5">
-    <div className="relative h-9 w-9 rounded-xl bg-[#1A365D] border border-white/10 flex items-center justify-center shadow-md">
-      <img
-        src="/logo.png"
-        alt="Haqooq"
-        className="h-7 w-7 rounded-lg object-contain"
-        onError={(e) => {
-          e.currentTarget.style.display = 'none';
-          const fallback = e.currentTarget.parentElement?.querySelector('.fallback-mark');
-          if (fallback) (fallback as HTMLElement).style.display = 'flex';
-        }}
-      />
-      <span className="fallback-mark hidden absolute inset-0 items-center justify-center text-[#C5A880]">
-        <Scale size={20} />
-      </span>
-    </div>
-    <div className="leading-none">
-      <span className="text-lg font-black tracking-tight text-white">Haqooq</span>
-      <span className="ml-1.5 align-middle text-[9px] font-bold uppercase tracking-widest text-[#C5A880] bg-white/10 border border-[#C5A880]/30 px-1.5 py-0.5 rounded max-[380px]:hidden">
-        Legal
-      </span>
-    </div>
-  </div>
+  <span className="text-lg font-black tracking-tight text-white sm:text-xl">
+    Haqooq<span className="text-[#C5A880]">.Online</span>
+  </span>
 );
 
 const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -108,7 +88,7 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
           <button
             type="button"
-            aria-label="Haqooq home"
+            aria-label="Haqooq.Online home"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
             className="cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A880] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1526]"
           >

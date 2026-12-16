@@ -1,9 +1,9 @@
 ﻿import React, { useEffect, useState } from 'react';
 import { Alert, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
-import { deleteDoc, doc, getDoc, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
-import { deleteObject, ref, uploadBytes } from 'firebase/storage';
-import { db, storage } from '../../../services/firebaseConfig';
+import { collection, deleteDoc, doc, getDoc, limit, onSnapshot, orderBy, query, setDoc } from 'firebase/firestore';
+import { submitLawyerVerification, uploadFile } from '../../../services/blobService';
+import { db } from '../../../services/firebaseConfig';
 import { useAuthStore } from '../../../store/authStore';
 import { logoutUser } from '../../auth/services/authService';
 import { BAR_COUNCILS } from '../../../constants/barCouncils';
@@ -12,6 +12,7 @@ import { Button } from '../../../components/ui/Button';
 export const PendingApprovalScreen = () => {
   const { user, logout } = useAuthStore();
   const [application, setApplication] = useState<any>(null);
+  const [history, setHistory] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [fullName, setFullName] = useState(user?.displayName || '');
   const [barCouncil, setBarCouncil] = useState(user?.barCouncil || '');
@@ -32,7 +33,7 @@ export const PendingApprovalScreen = () => {
       const data = snapshot.data();
       setBarCouncil(current => current || data.barCouncil || '');
       setLicenseNumber(current => current || data.licenseNumber || '');
-    }).catch(() => {});
+    }).catch(error => console.error('Could not load the registration intent:', error));
     const stop = onSnapshot(doc(db, 'lawyer_verifications', user.id), snapshot => {
       const data = snapshot.exists() ? snapshot.data() : null;
       setApplication(data);
@@ -44,7 +45,12 @@ export const PendingApprovalScreen = () => {
       }
       setLoading(false);
     }, () => { setLoading(false); Alert.alert('Unable to load application', 'Check your connection and reopen this screen.'); });
-    return () => { active = false; stop(); };
+    const stopHistory = onSnapshot(
+      query(collection(db, 'lawyer_verifications', user.id, 'history'), orderBy('createdAt', 'desc'), limit(10)),
+      snapshot => setHistory(snapshot.docs.map(event => ({ id: event.id, ...event.data() }))),
+      error => console.error('Could not load verification history:', error)
+    );
+    return () => { active = false; stop(); stopHistory(); };
   }, [user?.id]);
 
   const chooseFile = async () => {
@@ -75,14 +81,16 @@ export const PendingApprovalScreen = () => {
     if (!fullName.trim() || !barCouncil || !licenseNumber.trim() || !courtLevel || !declared) {
       Alert.alert('Complete your application', 'Enter the required details and accept the declaration.'); return;
     }
-    const validDate = (value: string) => !value || (/^\\d{4}-\\d{2}-\\d{2}$/.test(value) && new Date(value).toISOString().slice(0, 10) === value);
+    const validDate = (value: string) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value).toISOString().slice(0, 10) === value);
     try {
       if (!validDate(enrollmentDate) || !validDate(expiryDate) || (enrollmentDate && expiryDate && expiryDate < enrollmentDate)) {
         Alert.alert('Check dates', 'Enter valid dates as YYYY-MM-DD. Expiry must be after enrollment.'); return;
       }
     } catch { Alert.alert('Check dates', 'Enter valid dates as YYYY-MM-DD.'); return; }
+    if (user.status === 'rejected' && !file) {
+      Alert.alert('Replacement required', 'Choose a new license document to replace the rejected one.'); return;
+    }
     if (!file && !application?.documentPath) { Alert.alert('License required', 'Choose your license document.'); return; }
-    let uploadedPath: string | null = null;
     try {
       setSaving(true);
       let documentPath = application?.documentPath || '';
@@ -91,24 +99,22 @@ export const PendingApprovalScreen = () => {
         if (mime !== 'application/pdf' && !mime.startsWith('image/')) throw new Error('Choose a PDF or image.');
         const blob = await (await fetch(file.uri)).blob();
         if (blob.size >= 10 * 1024 * 1024) throw new Error('Choose a file under 10 MB.');
-        documentPath = `credentials/${user.id}/${Date.now()}_${Math.random().toString(36).slice(2)}`;
-        await uploadBytes(ref(storage, documentPath), blob, { contentType: mime });
-        uploadedPath = documentPath;
+        const uploaded = await uploadFile('license', blob, mime);
+        documentPath = uploaded.pathname;
       }
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'lawyer_verifications', user.id), {
+      const result = await submitLawyerVerification({
         fullName: fullName.trim(), barCouncil, licenseNumber: licenseNumber.trim(), courtLevel,
-        enrollmentDate, expiryDate, relativeName: relativeName.trim(), documentPath,
-        declaration: true, status: 'submitted', submittedAt: Date.now()
+        enrollmentDate, expiryDate, relativeName: relativeName.trim(), documentPath, declaration: true
       });
-      batch.update(doc(db, 'users', user.id), { status: 'under_review', updatedAt: Date.now() });
-      await batch.commit();
-      uploadedPath = null;
-      void deleteDoc(doc(db, 'registration_intents', user.id)).catch(() => {});
+      void deleteDoc(doc(db, 'registration_intents', user.id)).catch(error => {
+        console.error('Could not clear the registration intent after verification submission:', error);
+      });
       setFile(null);
-      Alert.alert('Application submitted', 'Your license is now under review.');
+      Alert.alert(
+        result.cleanupWarning ? 'Application submitted with a cleanup warning' : 'Application submitted',
+        result.cleanupWarning || 'Your license is now under review.'
+      );
     } catch (error: any) {
-      if (uploadedPath) void deleteObject(ref(storage, uploadedPath)).catch(() => {});
       Alert.alert('Unable to submit', error.message || 'Please try again.');
     }
     finally { setSaving(false); }
@@ -136,7 +142,16 @@ export const PendingApprovalScreen = () => {
         {(user.status === 'rejected' || user.status === 'more_info') && <Text style={styles.notice}>
           {user.status === 'more_info' ? 'More information required. ' : 'Application rejected. '}
           {application?.reviewReason || user.rejectionReason || 'Please check your details and resubmit.'}
+          {user.status === 'rejected' ? ' A new license file is required.' : ''}
         </Text>}
+        {history.length > 0 && <View style={styles.history}>
+          <Text style={styles.heading}>Verification history</Text>
+          {history.map(event => <View key={event.id} style={styles.historyItem}>
+            <Text style={styles.historyTitle}>{String(event.type || 'verification update').replaceAll('_', ' ')}</Text>
+            {event.reason ? <Text style={styles.description}>{event.reason}</Text> : null}
+            <Text style={styles.historyDate}>{event.createdAt ? new Date(event.createdAt).toLocaleString() : ''}</Text>
+          </View>)}
+        </View>}
         <Text style={styles.heading}>Lawyer and license details</Text>
         {field('Full name as shown on license *', fullName, setFullName)}
         {select('Bar Council *', barCouncil, BAR_COUNCILS.map(c => ({ label: c, value: c })), setBarCouncil)}
@@ -146,7 +161,7 @@ export const PendingApprovalScreen = () => {
         {field('License expiry date (optional)', expiryDate, setExpiryDate, 'YYYY-MM-DD')}
         {field('Father’s or husband’s name (optional)', relativeName, setRelativeName)}
         <Text style={styles.heading}>License document</Text>
-        <Text style={styles.description}>PDF or image under 10 MB.</Text>
+        <Text style={styles.description}>{user.status === 'rejected' ? 'Select a new PDF or image under 10 MB; the rejected file cannot be reused.' : 'PDF or image under 10 MB.'}</Text>
         <Button title={file ? file.name : application?.documentPath ? 'Replace submitted document' : 'Choose license document'} variant="outline" onPress={chooseFile} disabled={saving} />
         <TouchableOpacity style={styles.option} accessibilityRole="checkbox" accessibilityState={{ checked: declared }} onPress={() => setDeclared(!declared)}>
           <Text style={styles.optionText}>{declared ? '☑' : '☐'} I confirm these details and the license belong to me and are accurate. Haqooq may contact the relevant Bar Council.</Text>
@@ -165,6 +180,10 @@ const styles = StyleSheet.create({
   title: { fontSize: 25, fontWeight: '700', color: '#0F172A' },
   description: { fontSize: 14, color: '#475569', lineHeight: 21 },
   notice: { backgroundColor: '#EFF6FF', color: '#1E3A8A', padding: 16, borderRadius: 12 },
+  history: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, padding: 14, gap: 8 },
+  historyItem: { borderLeftWidth: 2, borderLeftColor: '#CBD5E1', paddingLeft: 10, paddingVertical: 4, gap: 2 },
+  historyTitle: { fontSize: 14, fontWeight: '700', color: '#0F172A', textTransform: 'capitalize' },
+  historyDate: { fontSize: 12, color: '#64748B' },
   heading: { fontSize: 18, fontWeight: '700', color: '#0F172A', marginTop: 10 },
   label: { fontSize: 14, fontWeight: '600', color: '#334155', marginBottom: 6 },
   input: { minHeight: 50, backgroundColor: '#fff', borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, paddingHorizontal: 12, color: '#0F172A' },

@@ -1,7 +1,7 @@
 ﻿import React, { useEffect, useState } from 'react';
-import { deleteDoc, doc, getDoc, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
-import { deleteObject, ref, uploadBytes } from 'firebase/storage';
-import { db, storage } from '../../lib/firebase';
+import { collection, deleteDoc, doc, getDoc, limit, onSnapshot, orderBy, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { submitLawyerVerification, uploadFile } from '../../services/blobService';
+import { db } from '../../lib/firebase';
 import { useAuthStore } from '../../store/authStore';
 import { useUIStore } from '../../store/uiStore';
 import { authService } from '../../services/authService';
@@ -11,11 +11,22 @@ import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { SUPPORT_CONFIG } from '../../constants/supportConfig';
 import { CheckCircle2, FileText, Upload } from 'lucide-react';
+import { getLicenseSubmissionError } from './verificationPolicy';
+
+const formatDateTime = (value: unknown) => {
+  if (!value) return '';
+  const date = typeof value === 'object' && value !== null && 'toDate' in value
+    ? (value as { toDate: () => Date }).toDate()
+    : new Date(value as string | number);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+};
 
 export const PendingApprovalView: React.FC = () => {
   const { user, logout } = useAuthStore();
   const { addToast } = useUIStore();
   const [application, setApplication] = useState<any>(null);
+  const [history, setHistory] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [fullName, setFullName] = useState(user?.displayName || '');
   const [barCouncil, setBarCouncil] = useState(user?.barCouncil || '');
@@ -36,7 +47,7 @@ export const PendingApprovalView: React.FC = () => {
       const data = snapshot.data();
       setBarCouncil(current => current || data.barCouncil || '');
       setLicenseNumber(current => current || data.licenseNumber || '');
-    }).catch(() => {});
+    }).catch(error => console.error('Could not load the registration intent:', error));
     const stop = onSnapshot(doc(db, 'lawyer_verifications', user.id), snapshot => {
       const data = snapshot.exists() ? snapshot.data() : null;
       setApplication(data);
@@ -51,7 +62,23 @@ export const PendingApprovalView: React.FC = () => {
       }
       setLoading(false);
     }, () => { setLoading(false); addToast('Could not load your application. Please refresh.', 'error'); });
-    return () => { active = false; stop(); };
+    const stopHistory = onSnapshot(
+      query(collection(db, 'lawyer_verifications', user.id, 'history'), orderBy('createdAt', 'desc'), limit(10)),
+      snapshot => setHistory(snapshot.docs.map(event => ({ id: event.id, ...event.data() }))),
+      error => {
+        console.error('Could not load verification history:', error);
+        addToast('Could not load your verification history.', 'error');
+      }
+    );
+    const stopNotifications = onSnapshot(
+      query(collection(db, 'notifications'), where('userId', '==', user.id), orderBy('createdAt', 'desc'), limit(5)),
+      snapshot => setNotifications(snapshot.docs.map(notification => ({ id: notification.id, ...notification.data() }))),
+      error => {
+        console.error('Could not load verification notifications:', error);
+        addToast('Could not load your latest notifications.', 'error');
+      }
+    );
+    return () => { active = false; stop(); stopHistory(); stopNotifications(); };
   }, [user?.id]);
 
   const suspended = user?.status === 'suspended';
@@ -82,8 +109,8 @@ export const PendingApprovalView: React.FC = () => {
     if (enrollmentDate && expiryDate && expiryDate < enrollmentDate) {
       addToast('Expiry date cannot be before enrollment date.', 'error'); return;
     }
-    if (!file && !application?.documentPath) { addToast('Choose your license document.', 'error'); return; }
-    let uploadedPath: string | null = null;
+    const fileError = getLicenseSubmissionError(user.status, Boolean(file), application?.documentPath);
+    if (fileError) { addToast(fileError, 'error'); return; }
     try {
       setSaving(true);
       let documentPath = application?.documentPath || '';
@@ -91,24 +118,22 @@ export const PendingApprovalView: React.FC = () => {
         if (file.size >= 10 * 1024 * 1024 || !(file.type === 'application/pdf' || file.type.startsWith('image/'))) {
           throw new Error('Choose a PDF or image under 10 MB.');
         }
-        documentPath = `credentials/${user.id}/${Date.now()}_${Math.random().toString(36).slice(2)}`;
-        await uploadBytes(ref(storage, documentPath), file, { contentType: file.type });
-        uploadedPath = documentPath;
+        const uploaded = await uploadFile('license', file, file.type);
+        documentPath = uploaded.pathname;
       }
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'lawyer_verifications', user.id), {
+      const result = await submitLawyerVerification({
         fullName: fullName.trim(), barCouncil, licenseNumber: licenseNumber.trim(), courtLevel,
-        enrollmentDate, expiryDate, relativeName: relativeName.trim(), documentPath,
-        declaration: true, status: 'submitted', submittedAt: Date.now()
+        enrollmentDate, expiryDate, relativeName: relativeName.trim(), documentPath, declaration: true
       });
-      batch.update(doc(db, 'users', user.id), { status: 'under_review', updatedAt: Date.now() });
-      await batch.commit();
-      uploadedPath = null;
-      void deleteDoc(doc(db, 'registration_intents', user.id)).catch(() => {});
+      void deleteDoc(doc(db, 'registration_intents', user.id)).catch(error => {
+        console.error('Could not clear the registration intent after verification submission:', error);
+      });
       setFile(null);
-      addToast('Application submitted for review.', 'success');
+      addToast(
+        result.cleanupWarning || 'Application submitted for review.',
+        result.cleanupWarning ? 'error' : 'success'
+      );
     } catch (err: any) {
-      if (uploadedPath) void deleteObject(ref(storage, uploadedPath)).catch(() => {});
       addToast(err.message || 'Unable to submit your application.', 'error');
     }
     finally { setSaving(false); }
@@ -122,11 +147,36 @@ export const PendingApprovalView: React.FC = () => {
           <h1 className="mt-1 text-2xl font-bold text-slate-900">License verification application</h1>
           <p className="mt-2 text-sm text-slate-600">Submit your details and license for a manual review. Your account can access the marketplace after approval.</p>
         </div>
+        {notifications.length > 0 && <section className="rounded-xl border border-blue-100 bg-blue-50/60 p-4">
+          <h2 className="text-sm font-bold text-slate-800">Latest updates</h2>
+          <ul className="mt-2 space-y-2">
+            {notifications.map(notification => {
+              const dateTime = formatDateTime(notification.createdAt);
+              return <li key={notification.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (notification.read) return;
+                    updateDoc(doc(db, 'notifications', notification.id), { read: true }).catch(error => {
+                      console.error('Could not mark notification as read:', error);
+                      addToast('Could not mark the notification as read.', 'error');
+                    });
+                  }}
+                  className={`w-full rounded-lg p-2 text-left ${notification.read ? 'bg-white/60' : 'bg-white'}`}
+                >
+                  <span className="block text-sm font-semibold text-slate-800">{notification.title || 'Update'}</span>
+                  <span className="mt-1 block text-sm text-slate-600">{notification.body || notification.message || ''}</span>
+                  {dateTime && <time className="mt-2 block text-xs text-slate-400">{dateTime}</time>}
+                </button>
+              </li>;
+            })}
+          </ul>
+        </section>}
         {loading ? <p>Loading your application…</p> : <>
           {suspended && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">Your account is suspended. Contact support for assistance.</p>}
           {submitted && <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">Your application is under review. We will update your account after the review.</p>}
           {needsInformation && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900"><strong>More information required.</strong> {application?.reviewReason || user?.rejectionReason} Update your application and submit it again.</p>}
-          {rejected && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800"><strong>Application rejected.</strong> {application?.reviewReason || user?.rejectionReason || 'Please check your details and resubmit.'}</p>}
+          {rejected && <p className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800"><strong>Application rejected.</strong> {application?.reviewReason || user?.rejectionReason || 'Please check your details and resubmit.'} A new license file is required.</p>}
           {mayEdit && <form onSubmit={submit} className="space-y-5">
             <fieldset className="space-y-4"><legend className="text-lg font-semibold">Lawyer and license details</legend>
               <Input label="Full name as shown on license" value={fullName} onChange={e => setFullName(e.target.value)} required maxLength={150} />
@@ -154,12 +204,14 @@ export const PendingApprovalView: React.FC = () => {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-slate-800">
-                    {file?.name || (application?.documentPath ? 'License document already uploaded' : 'Choose your license document')}
+                    {file?.name || (rejected ? 'New license document required' : application?.documentPath ? 'License document already uploaded' : 'Choose your license document')}
                   </span>
                   <span className="mt-0.5 block text-xs text-slate-500">
                     {file
                       ? 'File selected · Choose another to replace it'
-                      : application?.documentPath
+                      : rejected
+                        ? 'The rejected file cannot be reused. Select a replacement.'
+                        : application?.documentPath
                         ? 'Your previous document will be used unless you replace it.'
                         : 'Select a file from your device'}
                   </span>
@@ -185,6 +237,21 @@ export const PendingApprovalView: React.FC = () => {
             <Button type="button" variant="outline" onClick={saveDraft} disabled={saving} fullWidth>Save draft</Button>
           </form>}
         </>}
+        {history.length > 0 && <section className="rounded-xl border border-slate-200 bg-white p-4">
+          <h2 className="text-sm font-bold text-slate-800">Verification history</h2>
+          <ol className="mt-3 space-y-3">
+            {history.map(event => {
+              const date = event.createdAt && typeof event.createdAt === 'object' && 'toDate' in event.createdAt
+                ? (event.createdAt as { toDate: () => Date }).toDate()
+                : new Date(event.createdAt);
+              return <li key={event.id} className="border-l-2 border-slate-200 pl-3">
+                <p className="text-sm font-semibold capitalize text-slate-800">{String(event.type || 'verification update').replaceAll('_', ' ')}</p>
+                {event.reason && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{event.reason}</p>}
+                {event.createdAt && !Number.isNaN(date.getTime()) && <time className="mt-1 block text-xs text-slate-400">{date.toLocaleString()}</time>}
+              </li>;
+            })}
+          </ol>
+        </section>}
         <div className="border-t pt-4 text-sm text-slate-600">Need help? <a className="text-[#1A365D] underline" href={`tel:${SUPPORT_CONFIG.phone}`}>{SUPPORT_CONFIG.phone}</a></div>
         <Button variant="outline" onClick={async () => { await authService.logout(); logout(); }}>Sign out</Button>
       </Card>

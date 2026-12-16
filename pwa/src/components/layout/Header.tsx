@@ -4,20 +4,62 @@ import { useUiStore } from '../../store/uiStore';
 import { Avatar } from '../common/Avatar';
 import { Badge } from '../common/Badge';
 import { logoutUser } from '../../services/authService';
-import { ChevronDown, LogOut, PlusCircle, Scale, UserRound, Zap } from 'lucide-react';
+import { db } from '../../lib/firebase';
+import { collection, doc, limit, onSnapshot, orderBy, query, updateDoc, where } from 'firebase/firestore';
+import { Bell, Check, ChevronDown, LogOut, PlusCircle, Scale, UserRound, Zap } from 'lucide-react';
+
+interface UserNotification {
+  id: string;
+  title?: string;
+  body?: string;
+  message?: string;
+  read?: boolean;
+  createdAt?: unknown;
+}
 
 export const Header: React.FC = () => {
   const { user, logout } = useAuthStore();
   const { setActiveTab, addToast } = useUiStore();
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
+  const [notificationError, setNotificationError] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountTriggerRef = useRef<HTMLButtonElement>(null);
+  const unreadCount = notifications.filter((notification) => !notification.read).length;
 
   const isLawyer = user?.role === 'lawyer';
   const credits = user?.credits ?? 0;
   const roleLabel = user?.role ? user.role.charAt(0).toUpperCase() + user.role.slice(1) : '';
   const roleVariant = user?.role === 'lawyer' || user?.role === 'client' ? user.role : 'neutral';
+
+  useEffect(() => {
+    if (!user?.id) {
+      setNotifications([]);
+      return;
+    }
+
+    return onSnapshot(
+      query(
+        collection(db, 'notifications'),
+        where('userId', '==', user.id),
+        orderBy('createdAt', 'desc'),
+        limit(20)
+      ),
+      (snapshot) => {
+        setNotifications(snapshot.docs.map((notification) => ({
+          id: notification.id,
+          ...notification.data()
+        })));
+        setNotificationError(false);
+      },
+      (error) => {
+        console.error('Could not load notifications:', error);
+        setNotificationError(true);
+      }
+    );
+  }, [user?.id]);
 
   useEffect(() => {
     if (!isAccountMenuOpen) return;
@@ -91,6 +133,35 @@ export const Header: React.FC = () => {
     setIsAccountMenuOpen(false);
   };
 
+  const markNotificationRead = async (notification: UserNotification) => {
+    if (notification.read) return;
+    try {
+      await updateDoc(doc(db, 'notifications', notification.id), { read: true });
+    } catch (error) {
+      addToast(error instanceof Error ? error.message : 'Could not mark the notification as read.', 'error');
+    }
+  };
+
+  const markAllNotificationsRead = async () => {
+    try {
+      await Promise.all(
+        notifications
+          .filter((notification) => !notification.read)
+          .map((notification) => updateDoc(doc(db, 'notifications', notification.id), { read: true }))
+      );
+    } catch (error) {
+      addToast(error instanceof Error ? error.message : 'Could not mark notifications as read.', 'error');
+    }
+  };
+
+  const formatNotificationDate = (value: unknown) => {
+    if (!value) return '';
+    const date = typeof value === 'object' && value !== null && 'toDate' in value
+      ? (value as { toDate: () => Date }).toDate()
+      : new Date(value as string | number);
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+  };
+
   return (
     <header className="sticky top-0 z-50 flex h-16 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/95 px-3 shadow-2xs backdrop-blur-md transition-colors sm:px-6 lg:px-8">
       <button
@@ -158,6 +229,70 @@ export const Header: React.FC = () => {
             </span>
             <span className="hidden font-normal text-amber-700/80 md:inline">Credits</span>
           </button>
+        )}
+
+        {user && (
+          <div className="relative">
+            <button
+              type="button"
+              aria-label={unreadCount ? `${unreadCount} unread notifications` : 'Notifications'}
+              aria-haspopup="dialog"
+              aria-expanded={isNotificationOpen}
+              onClick={() => setIsNotificationOpen((open) => !open)}
+              className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A365D] focus-visible:ring-offset-2"
+            >
+              <Bell size={18} aria-hidden="true" />
+              {unreadCount > 0 && (
+                <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-5 text-white">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+            {isNotificationOpen && (
+              <section
+                role="dialog"
+                aria-label="Notifications"
+                className="absolute right-0 top-full z-50 mt-2 max-h-[min(70vh,32rem)] w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:w-96"
+              >
+                <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                  <h2 className="text-sm font-bold text-slate-900">Notifications</h2>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={markAllNotificationsRead}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#1A365D] hover:underline"
+                    >
+                      <Check size={14} aria-hidden="true" />
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-[min(60vh,26rem)] overflow-y-auto">
+                  {notificationError ? (
+                    <p className="p-5 text-sm text-rose-700">Could not load notifications. Please try again later.</p>
+                  ) : notifications.length === 0 ? (
+                    <p className="p-5 text-sm text-slate-500">You are all caught up.</p>
+                  ) : notifications.map((notification) => (
+                    <button
+                      key={notification.id}
+                      type="button"
+                      onClick={() => markNotificationRead(notification)}
+                      className={`block w-full border-b border-slate-100 px-4 py-3 text-left last:border-none hover:bg-slate-50 ${
+                        notification.read ? 'bg-white' : 'bg-blue-50/60'
+                      }`}
+                    >
+                      <span className="flex items-start justify-between gap-3">
+                        <span className="text-sm font-semibold text-slate-900">{notification.title || 'Update'}</span>
+                        {!notification.read && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-blue-600" aria-label="Unread" />}
+                      </span>
+                      <span className="mt-1 block text-sm text-slate-600">{notification.body || notification.message || ''}</span>
+                      <span className="mt-2 block text-xs text-slate-400">{formatNotificationDate(notification.createdAt)}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
         )}
 
         {user && (

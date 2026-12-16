@@ -11,9 +11,15 @@ import { UserProfile } from '@/types';
 import { Eye, ShieldCheck, UserCheck, UserMinus, FileText, X, ExternalLink, ShieldAlert, Award, Phone, Calendar } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+const EMPTY_USERS: UserProfile[] = [];
+
 export default function UsersPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [cursorStack, setCursorStack] = useState<(string | null)[]>([null]);
+  const cursor = cursorStack[cursorStack.length - 1];
   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
   const [actionReason, setActionReason] = useState('');
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
@@ -38,10 +44,17 @@ export default function UsersPage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedUser]);
 
-  const { data: users = [], isLoading } = useQuery<UserProfile[]>({
-    queryKey: ['users'],
-    queryFn: async () => apiFetch('/api/users')
+  const { data: usersResponse, isLoading, isError: usersError } = useQuery<{ users: UserProfile[]; nextCursor: string | null }>({
+    queryKey: ['users', roleFilter, statusFilter, cursor],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (roleFilter) params.set('role', roleFilter);
+      if (statusFilter) params.set('status', statusFilter);
+      if (cursor) params.set('cursor', cursor);
+      return apiFetch(`/api/users?${params.toString()}`);
+    }
   });
+  const users = usersResponse?.users ?? EMPTY_USERS;
 
   const actionMutation = useMutation({
     mutationFn: async ({ userId, action, reason, reviewConfirmed, verificationSource, reviewNotes }: { userId: string; action: string; reason?: string; reviewConfirmed?: boolean; verificationSource?: string; reviewNotes?: string }) => {
@@ -122,50 +135,110 @@ export default function UsersPage() {
               <h2 className="text-xl font-semibold text-white">Client, lawyer, and admin directory</h2>
               <p className="mt-1 text-sm text-slate-400">Search users, review verification status, and audit access roles.</p>
             </div>
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search users..."
-              className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-950/90 px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-            />
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <select
+                aria-label="Filter by role"
+                value={roleFilter}
+                onChange={(event) => { setRoleFilter(event.target.value); setCursorStack([null]); }}
+                className="rounded-2xl border border-slate-800 bg-slate-950/90 px-3 py-3 text-sm text-slate-100 focus:border-brand-500 focus:outline-none"
+              >
+                <option value="">All roles</option>
+                <option value="client">Clients</option>
+                <option value="lawyer">Lawyers</option>
+                <option value="admin">Admins</option>
+              </select>
+              <select
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(event) => { setStatusFilter(event.target.value); setCursorStack([null]); }}
+                className="rounded-2xl border border-slate-800 bg-slate-950/90 px-3 py-3 text-sm text-slate-100 focus:border-brand-500 focus:outline-none"
+              >
+                <option value="">All statuses</option>
+                <option value="pending">Pending</option>
+                <option value="under_review">Under review</option>
+                <option value="more_info">More information</option>
+                <option value="rejected">Rejected</option>
+                <option value="verified">Verified</option>
+                <option value="suspended">Suspended</option>
+              </select>
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search this page..."
+                className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-950/90 px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+              />
+            </div>
           </div>
           {isLoading ? (
             <div className="h-80 rounded-3xl bg-slate-950/80 animate-pulse" />
+          ) : usersError ? (
+            <p className="rounded-2xl border border-rose-900/50 bg-rose-950/30 p-5 text-sm text-rose-300">
+              Could not load users. Check your connection and try again.
+            </p>
           ) : (
-            <DataTable
-              columns={columns as any}
-              data={filteredUsers.map((item) => ({
-                ...item,
-                displayName: item.displayName || 'Unnamed User',
-                roleBadge: (
-                  <span className={`inline-flex rounded-xl px-2.5 py-0.5 text-xs font-bold capitalize ${
-                    item.role === 'admin' ? 'bg-indigo-500/10 text-indigo-400' :
-                    item.role === 'lawyer' ? 'bg-amber-500/10 text-amber-400' :
-                    'bg-slate-800 text-slate-300'
-                  }`}>
-                    {item.role}
-                  </span>
-                ),
-                createdAt: new Date(item.createdAt).toLocaleDateString(),
-                statusBadge: (
-                  <Badge 
-                    label={item.status} 
-                    variant={
-                      item.status === 'verified' ? 'success' : 
-                      item.status === 'pending' ? 'warning' : 
-                      'danger'
-                    } 
-                  />
-                ),
-                actions: (
-                  <Button variant="outline" size="sm" onClick={() => handleActionClick(item)} className="flex items-center gap-1.5">
-                    <Eye className="h-4 w-4" />
-                    Inspect
+            <>
+              {filteredUsers.length ? (
+                <DataTable
+                  columns={columns as any}
+                  data={filteredUsers.map((item) => ({
+                    ...item,
+                    displayName: item.displayName || 'Unnamed User',
+                    roleBadge: (
+                      <span className={`inline-flex rounded-xl px-2.5 py-0.5 text-xs font-bold capitalize ${
+                        item.role === 'admin' ? 'bg-indigo-500/10 text-indigo-400' :
+                        item.role === 'lawyer' ? 'bg-amber-500/10 text-amber-400' :
+                        'bg-slate-800 text-slate-300'
+                      }`}>
+                        {item.role}
+                      </span>
+                    ),
+                    createdAt: new Date(item.createdAt).toLocaleDateString(),
+                    statusBadge: (
+                      <Badge
+                        label={item.status}
+                        variant={
+                          item.status === 'verified' ? 'success' :
+                          item.status === 'pending' ? 'warning' :
+                          'danger'
+                        }
+                      />
+                    ),
+                    actions: (
+                      <Button variant="outline" size="sm" onClick={() => handleActionClick(item)} className="flex items-center gap-1.5">
+                        <Eye className="h-4 w-4" />
+                        Inspect
+                      </Button>
+                    )
+                  }))}
+                />
+              ) : (
+                <p className="rounded-2xl border border-slate-800 p-5 text-sm text-slate-400">No users match these filters on this page.</p>
+              )}
+              <div className="mt-4 flex items-center justify-between text-sm text-slate-400">
+                <span>Page {cursorStack.length} · {filteredUsers.length} users shown</span>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={cursorStack.length === 1}
+                    onClick={() => setCursorStack((current) => current.slice(0, -1))}
+                  >
+                    Previous
                   </Button>
-                )
-              }))}
-            />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!usersResponse?.nextCursor}
+                    onClick={() => {
+                      if (usersResponse?.nextCursor) setCursorStack((current) => [...current, usersResponse.nextCursor]);
+                    }}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -296,6 +369,24 @@ export default function UsersPage() {
                 </div>
               )}
 
+              {applicationResponse?.history?.length > 0 && (
+                <section className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
+                  <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-brand-400">Verification history</h4>
+                  <ol className="space-y-3">
+                    {applicationResponse.history.map((event: Record<string, any>) => (
+                      <li key={event.id} className="border-l border-slate-700 pl-3 text-sm">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 text-slate-200">
+                          <span className="font-semibold capitalize">{String(event.type || 'verification update').replace(/_/g, ' ')}</span>
+                          <time className="text-xs text-slate-500">{event.createdAt ? new Date(event.createdAt).toLocaleString() : ''}</time>
+                        </div>
+                        {event.reason && <p className="mt-1 whitespace-pre-wrap text-slate-400">{event.reason}</p>}
+                        {event.actorId && <p className="mt-1 text-xs text-slate-500">Reviewer: {event.actorId}</p>}
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+
               {/* Reason Forms */}
               {showReasonInput && (
                 <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 space-y-3">
@@ -325,13 +416,13 @@ export default function UsersPage() {
                 </div>
               )}
 
-              {selectedUser.role === 'lawyer' && ['pending', 'under_review', 'rejected', 'more_info'].includes(selectedUser.status) && <div className="space-y-2">
+              {selectedUser.role === 'lawyer' && selectedUser.status === 'under_review' && <div className="space-y-2">
                 <label className="block text-sm text-slate-300">Bar Council source or contact used for verification</label>
                 <input value={verificationSource} onChange={e => setVerificationSource(e.target.value)} className="w-full rounded-xl bg-slate-800 p-3 text-white" placeholder="Council search or contact" />
                 <label className="block text-sm text-slate-300">Review notes (optional)</label>
                 <textarea value={reviewNotes} onChange={e => setReviewNotes(e.target.value)} className="w-full rounded-xl bg-slate-800 p-3 text-white" />
               </div>}
-              {selectedUser.role === 'lawyer' && ['pending', 'under_review', 'rejected', 'more_info'].includes(selectedUser.status) && (
+              {selectedUser.role === 'lawyer' && selectedUser.status === 'under_review' && (
                 <label className="flex items-start gap-2 text-sm text-slate-300">
                   <input type="checkbox" checked={reviewConfirmed} onChange={e => setReviewConfirmed(e.target.checked)} />
                   I checked the applicant?s identity and license with the relevant Bar Council.
@@ -347,10 +438,12 @@ export default function UsersPage() {
                         <UserMinus className="h-4 w-4 mr-1.5" />
                         Reject Credentials
                       </Button>
-                      <Button variant="primary" onClick={() => handleActionSubmit('verify')} disabled={applicationLoading || applicationError} isLoading={actionMutation.isPending}>
-                        <UserCheck className="h-4 w-4 mr-1.5" />
-                        Verify Lawyer
-                      </Button>
+                      {selectedUser.status === 'under_review' && (
+                        <Button variant="primary" onClick={() => handleActionSubmit('verify')} disabled={applicationLoading || applicationError} isLoading={actionMutation.isPending}>
+                          <UserCheck className="h-4 w-4 mr-1.5" />
+                          Verify Lawyer
+                        </Button>
+                      )}
                     </>
                   )}
 
@@ -368,12 +461,6 @@ export default function UsersPage() {
                     </Button>
                   )}
 
-                  {selectedUser.status === 'rejected' && (
-                    <Button variant="primary" onClick={() => handleActionSubmit('verify')} isLoading={actionMutation.isPending}>
-                      <UserCheck className="h-4 w-4 mr-1.5" />
-                      Approve Profile
-                    </Button>
-                  )}
                 </div>
               )}
             </div>

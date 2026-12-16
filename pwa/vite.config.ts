@@ -1,10 +1,43 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  for (const key of ['FIREBASE_SERVICE_ACCOUNT', 'BLOB_READ_WRITE_TOKEN', 'AVATARS_READ_WRITE_TOKEN']) {
+    if (env[key] && !process.env[key]) process.env[key] = env[key];
+  }
+
+  return {
   plugins: [
+    {
+      name: 'local-blob-api',
+      apply: 'serve',
+      configureServer(server) {
+        server.middlewares.use(async (req, res, next) => {
+          const path = req.url?.split('?')[0];
+          if (path !== '/api/blob-token' && path !== '/api/blob-read' && path !== '/api/lawyer-verification-submit') return next();
+          try {
+            let body = '';
+            for await (const chunk of req) {
+              body += chunk.toString();
+              if (body.length > 65536) { res.statusCode = 413; res.end(); return; }
+            }
+            const handler = (await server.ssrLoadModule(`/api/${path.slice('/api/'.length)}.ts`)).default;
+            const request = Object.assign(req, { body: body ? JSON.parse(body) : {} });
+            const response = Object.assign(res, {
+              status(code: number) { res.statusCode = code; return this; },
+              json(data: unknown) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(data)); return this; }
+            });
+            await handler(request, response);
+          } catch {
+            if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Local upload service unavailable.' }));
+          }
+        });
+      },
+    },
     react(),
     tailwindcss(),
     VitePWA({
@@ -74,4 +107,5 @@ export default defineConfig({
     port: 3000,
     host: true
   }
+};
 });

@@ -5,7 +5,7 @@ import { useAuthStore } from '../../../store/authStore';
 import { KeyboardAwareScrollView, KeyboardAwareTextInput } from '../../../components/ui/KeyboardAwareScrollView';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
-import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { uploadFile } from '../../../services/blobService';
 import { collection, addDoc, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../../../services/firebaseConfig';
 import { Colors } from '../../../utils/Colors';
@@ -22,6 +22,7 @@ interface Props {
 export const EasypaisaCheckoutModal: React.FC<Props> = ({ isVisible, onClose, planName, credits, amount }) => {
   const { user } = useAuthStore();
   const [imageUri, setImageUri] = useState<string | null>(null);
+  const [imageType, setImageType] = useState('image/jpeg');
   const [senderTitle, setSenderTitle] = useState('');
   const [senderNumber, setSenderNumber] = useState('');
   const [transactionId, setTransactionId] = useState('');
@@ -68,6 +69,7 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({ isVisible, onClose, pl
 
     if (!result.canceled && result.assets[0].uri) {
       setImageUri(result.assets[0].uri);
+      setImageType(result.assets[0].mimeType || 'image/jpeg');
     }
   };
 
@@ -125,14 +127,10 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({ isVisible, onClose, pl
       // Upload image to Firebase Storage if selected (Structured user-scoped path)
       let downloadUrl = '';
       if (imageUri) {
-        const storage = getStorage();
-        const filename = `receipts/${user.id}/${Date.now()}.jpg`;
-        const storageRef = ref(storage, filename);
-        
         const response = await fetch(imageUri);
         const blob = await response.blob();
-        await uploadBytes(storageRef, blob, { contentType: 'image/jpeg' });
-        downloadUrl = await getDownloadURL(storageRef);
+        const uploaded = await uploadFile('receipt', blob, imageType);
+        downloadUrl = `blob:${uploaded.pathname}`;
       }
 
       const packageId = planName.toLowerCase().includes('starter') 

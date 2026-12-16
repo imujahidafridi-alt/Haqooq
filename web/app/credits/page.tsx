@@ -31,6 +31,16 @@ export default function CreditsPage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedRequest]);
 
+  const { data: privateReceipt, isLoading: loadingReceipt, isError: receiptError } = useQuery({
+    queryKey: ['credit-receipt', selectedRequest?.id],
+    queryFn: () => apiFetch('/api/credit-requests-receipt?id=' + encodeURIComponent(selectedRequest.id)),
+    enabled: Boolean(selectedRequest?.proofUrl?.startsWith('blob:')),
+    staleTime: 2 * 60 * 1000,
+  });
+  const receiptUrl = selectedRequest?.proofUrl?.startsWith('blob:')
+    ? privateReceipt?.url
+    : selectedRequest?.proofUrl;
+
   // Fetch credit requests
   const { data: requests = [], isLoading: isLoadingRequests } = useQuery<any[]>({
     queryKey: ['credit_requests'],
@@ -456,17 +466,17 @@ export default function CreditsPage() {
                       {/* Right: Receipt Image */}
                       <div className="flex flex-col">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-2">Receipt Screenshot Proof</span>
-                        {selectedRequest.proofUrl ? (
+                        {receiptUrl ? (
                           <div className="flex-1 flex flex-col justify-between border border-slate-800 rounded-2xl bg-slate-950/40 p-3 overflow-hidden">
                             <div className="relative aspect-[3/4] bg-slate-950 rounded-xl overflow-hidden mb-3 border border-slate-850 flex items-center justify-center">
                               <img
-                                src={selectedRequest.proofUrl}
+                                src={receiptUrl}
                                 alt="Easypaisa Receipt Screenshot"
                                 className="max-w-full max-h-full object-contain"
                               />
                             </div>
                             <a
-                              href={selectedRequest.proofUrl}
+                              href={receiptUrl}
                               target="_blank"
                               rel="noreferrer"
                               className="inline-flex items-center justify-center gap-2 text-xs text-brand-400 hover:text-brand-300 font-semibold py-2.5 border border-slate-800 rounded-xl bg-slate-950 transition hover:bg-slate-900"
@@ -479,7 +489,7 @@ export default function CreditsPage() {
                           <div className="flex-1 flex flex-col items-center justify-center border border-dashed border-slate-800 rounded-2xl bg-slate-950/20 p-6 min-h-[250px]">
                             <XCircle className="h-10 w-10 text-slate-700 mb-2" />
                             <p className="text-sm font-semibold text-slate-500">No Screenshot Uploaded</p>
-                            <p className="text-xs text-slate-650 text-center mt-1">Lawyer did not upload a receipt image screenshot.</p>
+                            <p className="text-xs text-slate-650 text-center mt-1">{loadingReceipt ? 'Loading receipt?' : receiptError ? 'Could not open receipt.' : 'Lawyer did not upload a receipt image screenshot.'}</p>
                           </div>
                         )}
                       </div>

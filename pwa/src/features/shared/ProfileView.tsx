@@ -7,9 +7,9 @@ import { Button } from '../../components/common/Button';
 import { Avatar } from '../../components/common/Avatar';
 import { Badge } from '../../components/common/Badge';
 import { Modal } from '../../components/common/Modal';
-import { db, storage, auth } from '../../lib/firebase';
+import { db, auth } from '../../lib/firebase';
 import { doc, getDoc, updateDoc, collection, query, where, getCountFromServer, deleteDoc } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { uploadFile } from '../../services/blobService';
 import { deleteUser, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { authService } from '../../services/authService';
 import {
@@ -175,17 +175,14 @@ export const ProfileView: React.FC = () => {
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0] && user) {
       const file = e.target.files[0];
-      if (file.size > 5 * 1024 * 1024) {
+      if (file.size >= 5 * 1024 * 1024) {
         addToast('Avatar must be under 5MB', 'error');
         return;
       }
 
       setIsUploadingAvatar(true);
       try {
-        const ext = file.name.split('.').pop() || 'jpg';
-        const avatarRef = ref(storage, `avatars/${user.id}/${Date.now()}.${ext}`);
-        await uploadBytes(avatarRef, file, { contentType: file.type });
-        const photoURL = await getDownloadURL(avatarRef);
+        const { url: photoURL } = await uploadFile('avatar', file, file.type);
 
         await updateDoc(doc(db, 'users', user.id), { photoURL, updatedAt: new Date().toISOString() });
         setUser({ ...user, photoURL });
@@ -299,7 +296,7 @@ export const ProfileView: React.FC = () => {
             <input
               id="avatar-upload-input"
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,image/gif"
               onChange={handleAvatarUpload}
               className="hidden"
               disabled={isUploadingAvatar}

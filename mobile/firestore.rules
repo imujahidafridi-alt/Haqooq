@@ -145,12 +145,6 @@ service cloud.firestore {
             request.resource.data.consultationModes.hasOnly(['online', 'in_person'])
           )
         )
-      ) || (
-        isOwner(userId) && resource.data.role == 'lawyer' &&
-        resource.data.status in ['pending', 'rejected', 'more_info'] &&
-        request.resource.data.status == 'under_review' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
-        getAfter(/databases/$(database)/documents/lawyer_verifications/$(userId)).data.status == 'submitted'
       ) || isAdmin();
       allow delete: if isOwner(userId) || isAdmin();
     }
@@ -170,22 +164,12 @@ service cloud.firestore {
       }
       allow create: if validDraft() && request.resource.data.keys().hasOnly(['fullName', 'barCouncil', 'licenseNumber', 'courtLevel', 'enrollmentDate', 'expiryDate', 'relativeName', 'status']);
       allow update: if validDraft() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName', 'barCouncil', 'licenseNumber', 'courtLevel', 'enrollmentDate', 'expiryDate', 'relativeName', 'status']);
-      allow create, update: if isOwner(userId) && isActiveUser() &&
-        getUserData().role == 'lawyer' &&
-        getUserData().status in ['pending', 'rejected', 'more_info'] &&
-        request.resource.data.keys().hasOnly(['fullName', 'barCouncil', 'licenseNumber', 'courtLevel', 'enrollmentDate', 'expiryDate', 'relativeName', 'documentPath', 'declaration', 'status', 'submittedAt']) &&
-        request.resource.data.fullName is string && request.resource.data.fullName.size() > 0 && request.resource.data.fullName.size() <= 150 &&
-        request.resource.data.barCouncil is string && request.resource.data.barCouncil.size() > 0 && request.resource.data.barCouncil.size() <= 100 &&
-        request.resource.data.licenseNumber is string && request.resource.data.licenseNumber.size() > 0 && request.resource.data.licenseNumber.size() <= 100 &&
-        request.resource.data.courtLevel in ['lower_court', 'high_court', 'supreme_court'] &&
-        request.resource.data.enrollmentDate is string && request.resource.data.expiryDate is string &&
-        request.resource.data.relativeName is string && request.resource.data.relativeName.size() <= 150 &&
-        request.resource.data.documentPath is string &&
-        request.resource.data.documentPath.matches('^credentials/' + userId + '/[^/]+$') &&
-        request.resource.data.declaration == true && request.resource.data.status == 'submitted' &&
-        request.resource.data.submittedAt is int &&
-        getAfter(/databases/$(database)/documents/users/$(userId)).data.status == 'under_review';
       allow delete: if false;
+
+      match /history/{eventId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if false;
+      }
     }
 
     match /cases/{caseId} {

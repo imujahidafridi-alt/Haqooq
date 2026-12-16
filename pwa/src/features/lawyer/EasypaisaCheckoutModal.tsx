@@ -4,9 +4,9 @@ import { useUIStore } from '../../store/uiStore';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
 import { Modal } from '../../components/common/Modal';
-import { db, storage } from '../../lib/firebase';
+import { db } from '../../lib/firebase';
 import { collection, addDoc, query, where, getDocs } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { uploadFile } from '../../services/blobService';
 import { Copy, Check, Upload, Clock, AlertCircle } from 'lucide-react';
 import { SUPPORT_CONFIG } from '../../constants/supportConfig';
 
@@ -149,10 +149,8 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({
       // Upload proof to Firebase Storage if provided
       let proofUrl = '';
       if (selectedFile) {
-        const fileExt = selectedFile.name.split('.').pop() || 'jpg';
-        const storageRef = ref(storage, `receipts/${user.id}/${Date.now()}.${fileExt}`);
-        await uploadBytes(storageRef, selectedFile, { contentType: selectedFile.type });
-        proofUrl = await getDownloadURL(storageRef);
+        const uploaded = await uploadFile('receipt', selectedFile, selectedFile.type);
+        proofUrl = `blob:${uploaded.pathname}`;
       }
 
       const packageId = planName.toLowerCase().includes('starter')
@@ -330,7 +328,7 @@ export const EasypaisaCheckoutModal: React.FC<Props> = ({
           <div className="border-2 border-dashed border-slate-300 hover:border-[#1A365D] rounded-2xl p-5 text-center bg-slate-50/50 hover:bg-slate-50 transition-all cursor-pointer relative">
             <input
               type="file"
-              accept="image/*,application/pdf"
+              accept="image/jpeg,image/png,image/webp,image/gif"
               onChange={handleFileChange}
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             />
