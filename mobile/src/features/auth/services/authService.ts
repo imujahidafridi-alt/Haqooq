@@ -54,6 +54,10 @@ export interface RegistrationIntent {
   displayName: string;
   city?: string;
   specialization?: string[];
+  phone?: string;
+  whatsapp?: string;
+  barCouncil?: string;
+  licenseNumber?: string;
   createdAt: number;
   expiresAt: number;
 }
@@ -132,7 +136,10 @@ export const recoverOrphanProfile = async (
     status: recoveredRole === 'lawyer' ? 'pending' : 'verified',
     credits: recoveredRole === 'lawyer' ? 10 : 0,
     isPremium: false,
-    createdAt: now
+    createdAt: now,
+    ...(intent.phone ? { phone: intent.phone } : {}),
+    ...(intent.whatsapp ? { whatsapp: intent.whatsapp } : {}),
+
   };
 
   if (intent.city) {
@@ -147,7 +154,6 @@ export const recoverOrphanProfile = async (
       .filter((s, idx, arr) => arr.indexOf(s) === idx)
       .slice(0, 5);
     recoveredProfile.specialization = canonicalSpecs;
-    recoveredProfile.experienceYears = 0;
     recoveredProfile.rating = 0;
     recoveredProfile.ratingCount = 0;
   }
@@ -156,7 +162,7 @@ export const recoverOrphanProfile = async (
   await setDoc(userDocRef, recoveredProfile);
 
   // 6. Clean up registration intent
-  safeDeleteDoc(intentDocRef);
+  if (recoveredRole !== 'lawyer') safeDeleteDoc(intentDocRef);
 
   return recoveredProfile as UserProfile;
 };
@@ -165,7 +171,7 @@ export const signInWithGoogleCredential = async (
   idToken: string, 
   role?: UserRole, 
   isSignUp: boolean = false,
-  lawyerMeta?: { city?: string; specialization?: string[] }
+  lawyerMeta?: { city?: string; specialization?: string[]; phone?: string; whatsapp?: string; barCouncil?: string; licenseNumber?: string }
 ): Promise<UserProfile> => {
   const credential = GoogleAuthProvider.credential(idToken);
   
@@ -252,6 +258,7 @@ export const signInWithGoogleCredential = async (
       createdAt: now,
       expiresAt: now + 1800000,
     };
+    if (lawyerMeta) Object.assign(intentData, { phone: lawyerMeta.phone, whatsapp: lawyerMeta.whatsapp, ...(lawyerMeta.barCouncil ? { barCouncil: lawyerMeta.barCouncil } : {}), ...(lawyerMeta.licenseNumber ? { licenseNumber: lawyerMeta.licenseNumber } : {}) });
     if (lawyerMeta?.city) {
       intentData.city = lawyerMeta.city;
     }
@@ -266,6 +273,7 @@ export const signInWithGoogleCredential = async (
   const newUserProfile: any = {
     id: user.uid,
     role: assignedRole,
+    ...(lawyerMeta?.phone ? { phone: lawyerMeta.phone, whatsapp: lawyerMeta.whatsapp } : {}),
     email: user.email,
     displayName: user.displayName || (assignedRole === 'lawyer' ? 'Counselor' : 'Google User'),
     photoURL: user.photoURL || null,
@@ -282,7 +290,6 @@ export const signInWithGoogleCredential = async (
     newUserProfile.city = lawyerMeta?.city || 'Pakistan';
     const rawSpecs = lawyerMeta?.specialization || [];
     newUserProfile.specialization = rawSpecs.map(s => normalizeSpecialization(s)).slice(0, 5);
-    newUserProfile.experienceYears = 0;
     newUserProfile.rating = 0;
     newUserProfile.ratingCount = 0;
   }
@@ -290,7 +297,7 @@ export const signInWithGoogleCredential = async (
   await timeoutPromise(15000, setDoc(docRef, newUserProfile), 'Firestore setDoc timeout');
 
   // Clean up intent upon successful creation
-  safeDeleteDoc(intentRef);
+  if (assignedRole !== 'lawyer') safeDeleteDoc(intentRef);
 
   return newUserProfile as UserProfile;
 };
@@ -317,7 +324,8 @@ export const registerUser = async (
   role: UserRole,
   displayName: string,
   city?: string,
-  specialization?: string[]
+  specialization?: string[],
+  details?: { phone: string; whatsapp: string; barCouncil?: string; licenseNumber?: string }
 ): Promise<UserProfile> => {
   const result = await createUserWithEmailAndPassword(auth, email, password);
   const user = result.user;
@@ -339,6 +347,7 @@ export const registerUser = async (
       createdAt: now,
       expiresAt: now + 1800000,
     };
+    if (details) Object.assign(intentData, details);
     if (city) intentData.city = city;
     if (specialization && specialization.length > 0) intentData.specialization = specialization;
     await timeoutPromise(10000, setDoc(intentRef, intentData), 'Registration intent timed out');
@@ -349,6 +358,7 @@ export const registerUser = async (
   const newUserProfile: any = {
     id: user.uid,
     role,
+    ...(details ? { phone: details.phone, whatsapp: details.whatsapp } : {}),
     email: user.email,
     displayName,
     photoURL: null,
@@ -365,7 +375,6 @@ export const registerUser = async (
     newUserProfile.city = city || 'Pakistan';
     const rawSpecs = specialization || [];
     newUserProfile.specialization = rawSpecs.map(s => normalizeSpecialization(s)).slice(0, 5);
-    newUserProfile.experienceYears = 0;
     newUserProfile.rating = 0;
     newUserProfile.ratingCount = 0;
   }
@@ -373,7 +382,7 @@ export const registerUser = async (
   try {
     await timeoutPromise(10000, setDoc(doc(db, 'users', user.uid), newUserProfile), 'Firestore profile creation timed out');
     // Successfully created profile: clean up intent
-    safeDeleteDoc(intentRef);
+    if (role !== 'lawyer') safeDeleteDoc(intentRef);
   } catch(e: any) {
     console.error("Profile database creation failed, leaving intent for recovery:", e);
     throw {

@@ -37,10 +37,9 @@ const CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
 
 const CITIES = ['All Cities', 'Lahore', 'Karachi', 'Islamabad', 'Rawalpindi', 'Peshawar', 'Faisalabad', 'Multan', 'Quetta'];
 
-const SORT_OPTIONS: { id: 'recommended' | 'rating' | 'experience'; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+const SORT_OPTIONS: { id: 'recommended' | 'rating'; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { id: 'recommended', label: 'Recommended', icon: 'sparkles-outline' },
   { id: 'rating', label: 'Top Rated', icon: 'star-outline' },
-  { id: 'experience', label: 'Most Experienced', icon: 'time-outline' },
 ];
 
 export const SearchScreen = ({ navigation }: any) => {
@@ -202,15 +201,6 @@ export const SearchScreen = ({ navigation }: any) => {
             {item.ratingCount > 0 && (
               <Text style={styles.reviewCount}>({item.ratingCount})</Text>
             )}
-          </View>
-
-          <View style={styles.metricDivider} />
-
-          <View style={styles.metricItem}>
-            <Ionicons name="time-outline" size={14} color={Colors.textSecondary} style={{ marginRight: 4 }} />
-            <Text style={styles.metricText}>
-              {item.experienceYears > 0 ? `${item.experienceYears} Years Exp` : 'Licensed'}
-            </Text>
           </View>
 
           <View style={styles.metricDivider} />

@@ -4,7 +4,7 @@ import { Card } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { getPendingLawyers, approveLawyer, rejectLawyer, getAdminStats } from '../services/adminService';
+import { getPendingLawyers, getAdminStats } from '../services/adminService';
 import { UserProfile } from '../../../types/models';
 import { useAuthStore } from '../../../store/authStore';
 import { logoutUser } from '../../auth/services/authService';
@@ -45,41 +45,6 @@ export const AdminDashboard = () => {
     setRefreshing(false);
   };
 
-  const handleApprove = async (id: string, name: string | null) => {
-    try {
-      await approveLawyer(id);
-      Alert.alert('Advocate Verified', `${name || 'The lawyer'} has been officially verified and granted marketplace bidding privileges.`);
-      setPendingLawyers(prev => prev.filter(l => l.id !== id));
-      setStats(prev => ({ ...prev, pendingVerifications: Math.max(0, prev.pendingVerifications - 1), totalLawyers: prev.totalLawyers + 1 }));
-    } catch (error: any) {
-      Alert.alert('Error', error?.message || 'Approval failed. Please verify admin permissions in Firestore.');
-    }
-  };
-
-  const handleReject = (id: string, name: string | null) => {
-    Alert.alert(
-      'Reject Verification',
-      `Reject verification application for ${name || 'this advocate'}? They will be prompted to re-upload clear Bar credentials.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reject',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await rejectLawyer(id);
-              Alert.alert('Application Rejected', `${name || 'The advocate'} has been marked as rejected.`);
-              setPendingLawyers(prev => prev.filter(l => l.id !== id));
-              setStats(prev => ({ ...prev, pendingVerifications: Math.max(0, prev.pendingVerifications - 1) }));
-            } catch (error: any) {
-              Alert.alert('Error', error?.message || 'Rejection failed.');
-            }
-          }
-        }
-      ]
-    );
-  };
-
   const handleLogout = async () => {
     await logoutUser();
     logout();
@@ -103,39 +68,45 @@ export const AdminDashboard = () => {
           <View style={{ flex: 1, marginLeft: 12 }}>
             <Text style={styles.name}>{item.displayName || 'Advocate'}</Text>
             <Text style={styles.email}>{item.email || 'No email'}</Text>
+            {item.barCouncil ? <Text style={styles.cityText}>Bar Council: {item.barCouncil}</Text> : null}
+            {item.licenseNumber ? <Text style={styles.cityText}>License: {item.licenseNumber}</Text> : null}
+            {item.phone ? <Text style={styles.cityText}>Phone: {item.phone}</Text> : null}
+            {item.whatsapp ? <Text style={styles.cityText}>WhatsApp: {item.whatsapp}</Text> : null}
             {item.city ? <Text style={styles.cityText}>📍 {item.city}</Text> : null}
           </View>
           <View style={[styles.badgeContainer, { backgroundColor: hasDocs ? '#ECFDF5' : '#FEF3C7', borderColor: hasDocs ? '#A7F3D0' : '#FDE68A', borderWidth: 1 }]}>
             <Text style={[styles.badge, { color: hasDocs ? '#065F46' : '#92400E' }]}>
-              {hasDocs ? 'Docs Ready' : 'Awaiting Docs'}
+              {hasDocs ? 'Docs Ready' : item.status === 'under_review' ? 'Review on web' : 'Awaiting Docs'}
             </Text>
           </View>
         </View>
 
         <View style={styles.actionRow}>
           <Button
-            title={hasDocs ? "View License" : "No Docs"}
+            title={hasDocs ? "View License" : item.status === 'under_review' ? "Review on web" : "No Docs"}
             variant="outline"
             onPress={() => {
               if (item.credentialUrl) {
                 Linking.openURL(item.credentialUrl).catch(() => Alert.alert('Error', 'Failed to open document URL.'));
+              } else if (item.status === 'under_review') {
+                Alert.alert('Review application', 'Open this application in the web administration panel to view the private license document.');
               } else {
                 Alert.alert('No Documents', 'This advocate has not uploaded their Bar license or CNIC yet.');
               }
             }}
-            disabled={!hasDocs}
+            disabled={!hasDocs && item.status !== 'under_review'}
             style={{ flex: 1, marginRight: 6, paddingVertical: 8 }}
           />
           <Button
             title="Reject"
             variant="outline"
-            onPress={() => handleReject(item.id, item.displayName)}
+            onPress={() => Alert.alert('Review application', 'Use the web administration panel to record the review and its reason.')}
             style={{ flex: 0.8, marginRight: 6, paddingVertical: 8, borderColor: '#EF4444' }}
             textStyle={{ color: '#DC2626' }}
           />
           <Button
             title="Approve"
-            onPress={() => handleApprove(item.id, item.displayName)}
+            onPress={() => Alert.alert('Review application', 'Use the web administration panel to review the license and record the verification source.')}
             style={{ flex: 1, paddingVertical: 8, backgroundColor: '#16A34A' }}
           />
         </View>

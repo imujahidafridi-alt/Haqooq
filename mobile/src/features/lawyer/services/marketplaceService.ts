@@ -144,8 +144,7 @@ export const getOpenCases = async (pageSize: number = 50): Promise<LegalCase[]> 
 
     return cases;
   } catch (error) {
-    console.warn("Error fetching open cases:", error);
-    return [];
+    throw error;
   }
 };
 
@@ -231,8 +230,7 @@ export const getLawyerBiddedCaseIds = async (lawyerId: string): Promise<string[]
     const snapshot = await getDocs(q);
     return snapshot.docs.map(doc => doc.data().caseId as string);
   } catch (error) {
-    console.warn("Could not fetch lawyer bids:", error);
-    return [];
+    throw error;
   }
 };
 

@@ -88,13 +88,18 @@ export const FeedScreen = () => {
 
   const fetchCases = async () => {
     setLoading(true);
-    const [data, bids] = await Promise.all([
-      getOpenCases(),
-      user ? getLawyerBiddedCaseIds(user.id) : Promise.resolve([])
-    ]);
-    setCases(data);
-    setBiddedCaseIds(new Set(bids));
-    setLoading(false);
+    try {
+      const [data, bids] = await Promise.all([
+        getOpenCases(),
+        user ? getLawyerBiddedCaseIds(user.id) : Promise.resolve([])
+      ]);
+      setCases(data);
+      setBiddedCaseIds(new Set(bids));
+    } catch {
+      Alert.alert('Case feed unavailable', 'Check your connection and refresh the feed.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -179,12 +184,12 @@ export const FeedScreen = () => {
     }
 
     const numBid = parseFloat(bidAmount);
-    if (!bidAmount || isNaN(numBid) || numBid <= 0) {
+    if (!bidAmount || !Number.isFinite(numBid) || numBid <= 0 || numBid > 100_000_000) {
       Alert.alert('Missing Fee', 'Please provide a valid proposed fee amount in PKR.');
       return;
     }
-    if (!message.trim() || message.trim().length < 10) {
-      Alert.alert('Message Needed', 'Please provide a proposal message (at least 10 characters) explaining your strategy to the client.');
+    if (!message.trim() || message.trim().length < 15 || message.trim().length > 2000) {
+      Alert.alert('Message Needed', 'Please provide a proposal message (15 to 2,000 characters) explaining your strategy to the client.');
       return;
     }
     setIsSubmitting(true);

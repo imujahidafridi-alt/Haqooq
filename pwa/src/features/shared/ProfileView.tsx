@@ -12,9 +12,21 @@ import { doc, getDoc, updateDoc, collection, query, where, getCountFromServer, d
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { deleteUser, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { authService } from '../../services/authService';
-import { CANONICAL_PRACTICE_AREAS, PracticeArea, CITIES, normalizeSpecialization } from '../../constants/legalDomains';
+import {
+  CANONICAL_PRACTICE_AREAS,
+  COURT_LEVEL_LABELS,
+  CONSULTATION_MODE_LABELS,
+  LAWYER_CONSULTATION_MODES,
+  LAWYER_COURT_LEVELS,
+  LAWYER_LANGUAGES,
+  PracticeArea,
+  ConsultationMode,
+  CITIES,
+  normalizeSpecialization,
+} from '../../constants/legalDomains';
 import { SUPPORT_CONFIG } from '../../constants/supportConfig';
-import { LawyerProfile, UserProfile } from '../../types/models';
+import { CourtLevel, LawyerProfile, UserProfile } from '../../types/models';
+import { PublicProfileModal } from './PublicProfileModal';
 import {
   Phone,
   Mail,
@@ -24,21 +36,30 @@ import {
   LogOut,
   Trash2,
   Star,
-  Briefcase,
   MapPin,
   MessageSquare,
   AlertTriangle,
+  Eye,
 } from 'lucide-react';
 
 export const ProfileView: React.FC = () => {
   const { user, setUser, logout } = useAuthStore();
   const { addToast } = useUIStore();
 
+  const isLawyer = user?.role === 'lawyer';
+  const lawyerProfile = isLawyer ? (user as LawyerProfile) : null;
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [phone, setPhone] = useState(user?.phone || '');
-  const [city, setCity] = useState(user?.city || 'Lahore');
-  const [experienceYears, setExperienceYears] = useState<number>(
-    (user as any)?.experienceYears || 1
+  const [city, setCity] = useState(user?.city || '');
+  const [bio, setBio] = useState(lawyerProfile?.bio || '');
+  const [professionalExperience, setProfessionalExperience] = useState(
+    lawyerProfile?.professionalExperience || ''
+  );
+  const [education, setEducation] = useState(lawyerProfile?.education || '');
+  const [languages, setLanguages] = useState<string[]>(lawyerProfile?.languages || []);
+  const [courtLevels, setCourtLevels] = useState<CourtLevel[]>(lawyerProfile?.courtLevels || []);
+  const [consultationModes, setConsultationModes] = useState<ConsultationMode[]>(
+    lawyerProfile?.consultationModes || []
   );
 
   const initialSpecs =
@@ -59,11 +80,43 @@ export const ProfileView: React.FC = () => {
   // Modals
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [showPublicProfile, setShowPublicProfile] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const isLawyer = user?.role === 'lawyer';
+  const credentialStatusLabel =
+    user?.status === 'verified'
+      ? 'Bar Council verified'
+      : user?.status === 'under_review'
+        ? 'Credentials in review'
+        : user?.status === 'rejected'
+          ? 'Verification rejected'
+          : user?.status === 'suspended'
+            ? 'Account suspended'
+            : 'Verification pending';
+  const credentialStatusVariant =
+    user?.status === 'verified'
+      ? 'success'
+      : user?.status === 'rejected' || user?.status === 'suspended'
+        ? 'danger'
+        : 'warning';
+
+  const toggleOption = <T extends string,>(
+    value: T,
+    selected: T[],
+    setSelected: React.Dispatch<React.SetStateAction<T[]>>,
+    max: number,
+    label: string
+  ) => {
+    if (selected.includes(value)) {
+        setSelected(selected.filter((item) => item !== value));
+    } else if (selected.length >= max) {
+        addToast(`You can select up to ${max} ${label}.`, 'info');
+    } else {
+        setSelected([...selected, value]);
+    }
+  };
 
   // Load fresh profile & stats
   useEffect(() => {
@@ -153,6 +206,10 @@ export const ProfileView: React.FC = () => {
       addToast('Full name is required', 'warning');
       return;
     }
+    if (isLawyer && !city) {
+      addToast('Please select your primary practice city.', 'warning');
+      return;
+    }
 
     setIsSaving(true);
     try {
@@ -165,7 +222,12 @@ export const ProfileView: React.FC = () => {
 
       if (isLawyer) {
         updateData.specialization = selectedSpecs;
-        updateData.experienceYears = Number(experienceYears) || 0;
+        updateData.bio = bio.trim();
+        updateData.professionalExperience = professionalExperience.trim();
+        updateData.education = education.trim();
+        updateData.languages = languages;
+        updateData.courtLevels = courtLevels;
+        updateData.consultationModes = consultationModes;
       }
 
       await updateDoc(doc(db, 'users', user.id), updateData);
@@ -250,14 +312,14 @@ export const ProfileView: React.FC = () => {
               <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
                 {user?.displayName || 'Account Member'}
               </h1>
-              <Badge variant={user?.role === 'lawyer' ? 'lawyer' : 'client'}>
-                {user?.role === 'lawyer' ? 'Advocate Counsel' : 'Citizen Client'}
+              <Badge variant={isLawyer ? 'lawyer' : 'client'}>
+                {isLawyer ? 'Lawyer' : 'Client'}
               </Badge>
-              {isLawyer && user?.status === 'verified' && (
-                <Badge variant="success">
+              {isLawyer && (
+                <Badge variant={credentialStatusVariant}>
                   <span className="flex items-center gap-1">
-                    <ShieldCheck size={12} />
-                    Verified Practitioner
+                    {user?.status === 'verified' && <ShieldCheck size={12} />}
+                    {credentialStatusLabel}
                   </span>
                 </Badge>
               )}
@@ -267,13 +329,25 @@ export const ProfileView: React.FC = () => {
 
             <div className="flex items-center gap-1 text-xs text-slate-400 mt-1 font-medium">
               <MapPin size={13} />
-              <span>{user?.city || 'Pakistan'}</span>
+              <span>{user?.city || (isLawyer ? 'Add your practice city' : 'Add your city')}</span>
             </div>
+            {isLawyer && user?.status === 'verified' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowPublicProfile(true)}
+                icon={<Eye size={14} />}
+                className="mt-3"
+              >
+                Preview Public Profile
+              </Button>
+            )}
           </div>
         </div>
 
         {/* Quick Stats Strip */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-slate-50 border border-slate-200/70 rounded-xl p-4">
+        <div className={`grid grid-cols-2 ${isLawyer ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4 bg-slate-50 border border-slate-200/70 rounded-xl p-4`}>
           {isLawyer ? (
             <>
               <div>
@@ -281,7 +355,7 @@ export const ProfileView: React.FC = () => {
                   Bidding Credits
                 </span>
                 <span className="text-2xl font-extrabold text-[#C5A880]">
-                  {(user as any)?.credits ?? 0}
+                  {lawyerProfile?.credits ?? 0}
                 </span>
               </div>
               <div>
@@ -290,23 +364,15 @@ export const ProfileView: React.FC = () => {
                 </span>
                 <div className="flex items-center gap-1 text-2xl font-extrabold text-amber-700">
                   <Star size={20} className="fill-amber-500 text-amber-500" />
-                  <span>{(user as any)?.rating ? (user as any).rating.toFixed(1) : 'New'}</span>
+                  <span>{lawyerProfile?.rating ? lawyerProfile.rating.toFixed(1) : 'New'}</span>
                 </div>
               </div>
               <div>
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Experience
-                </span>
-                <span className="text-2xl font-extrabold text-slate-800">
-                  {(user as any)?.experienceYears ?? 0} yrs
-                </span>
-              </div>
-              <div>
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Bar Jurisdiction
+                  Primary Practice City
                 </span>
                 <span className="text-lg font-bold text-slate-800 truncate block mt-1">
-                  {user?.city || 'Lahore'}
+                  {user?.city || 'Not set'}
                 </span>
               </div>
             </>
@@ -314,7 +380,7 @@ export const ProfileView: React.FC = () => {
             <>
               <div>
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Active Legal Cases
+                  In Progress
                 </span>
                 <span className="text-2xl font-extrabold text-[#1A365D]">
                   {activeCasesCount ?? 0}
@@ -322,26 +388,10 @@ export const ProfileView: React.FC = () => {
               </div>
               <div>
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Open Consultations
+                  Open Matters
                 </span>
                 <span className="text-2xl font-extrabold text-[#C5A880]">
                   {openCasesCount ?? 0}
-                </span>
-              </div>
-              <div>
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Member Status
-                </span>
-                <span className="text-lg font-bold text-emerald-600 block mt-1">
-                  Active
-                </span>
-              </div>
-              <div>
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Location
-                </span>
-                <span className="text-lg font-bold text-slate-800 truncate block mt-1">
-                  {user?.city || 'Lahore'}
                 </span>
               </div>
             </>
@@ -356,10 +406,12 @@ export const ProfileView: React.FC = () => {
           <Card className="flex flex-col gap-6">
             <div>
               <h2 className="text-lg font-bold text-slate-900">
-                Personal &amp; Professional Information
+                {isLawyer ? 'Professional Profile' : 'Personal Profile'}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Update your contact details and legal profile attributes visible on Haqooq.
+                {isLawyer
+                  ? 'Manage your public practice details. Your phone number stays private.'
+                  : 'Manage your account details and preferred case location.'}
               </p>
             </div>
 
@@ -372,7 +424,7 @@ export const ProfileView: React.FC = () => {
                   required
                 />
                 <Input
-                  label="Phone Number"
+                  label={isLawyer ? 'Phone Number (private)' : 'Phone Number'}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="03001234567"
@@ -382,13 +434,17 @@ export const ProfileView: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5 block select-none">
-                    Primary City / Jurisdiction
+                    {isLawyer ? 'Primary Practice City' : 'Preferred City'}
                   </label>
                   <select
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
+                    required={isLawyer}
                     className="w-full h-11 px-3.5 bg-white border border-slate-200 hover:border-slate-300 rounded-xl text-slate-900 text-sm font-medium focus:bg-white focus:border-[#1A365D] focus:ring-3 focus:ring-[#1A365D]/10 transition-all outline-none shadow-xs"
                   >
+                    <option value="">
+                      {isLawyer ? 'Select practice city' : 'No city selected'}
+                    </option>
                     {CITIES.map((c) => (
                       <option key={c} value={c}>
                         {c}
@@ -397,19 +453,11 @@ export const ProfileView: React.FC = () => {
                   </select>
                 </div>
 
-                {isLawyer && (
-                  <Input
-                    label="Years of Legal Practice"
-                    type="number"
-                    value={experienceYears.toString()}
-                    onChange={(e) => setExperienceYears(parseInt(e.target.value) || 0)}
-                  />
-                )}
               </div>
 
               {/* Specializations selector for lawyer */}
               {isLawyer && (
-                <div>
+                <div className="flex flex-col gap-5">
                   <label className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2 block select-none">
                     Practice Areas (Select 1 to 5)
                   </label>
@@ -433,6 +481,126 @@ export const ProfileView: React.FC = () => {
                       );
                     })}
                   </div>
+
+                  <div className="flex flex-col gap-4">
+                    <div>
+                      <label htmlFor="lawyer-bio" className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5 block">
+                        Professional Bio
+                      </label>
+                      <textarea
+                        id="lawyer-bio"
+                        value={bio}
+                        onChange={(event) => setBio(event.target.value)}
+                        maxLength={600}
+                        rows={4}
+                        placeholder="Describe your legal background, approach, and the matters you handle."
+                        className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-900 outline-none transition focus:border-[#1A365D] focus:ring-3 focus:ring-[#1A365D]/10"
+                      />
+                      <p className="mt-1 text-right text-[11px] text-slate-400">{bio.length}/600</p>
+                    </div>
+
+                    <div>
+                      <label htmlFor="lawyer-professional-experience" className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5 block">
+                        Professional Experience
+                      </label>
+                      <textarea
+                        id="lawyer-professional-experience"
+                        value={professionalExperience}
+                        onChange={(event) => setProfessionalExperience(event.target.value)}
+                        maxLength={1200}
+                        rows={5}
+                        placeholder="Describe relevant roles, organizations, years, and legal work. Do not include private client information."
+                        className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-900 outline-none transition focus:border-[#1A365D] focus:ring-3 focus:ring-[#1A365D]/10"
+                      />
+                      <p className="mt-1 text-right text-[11px] text-slate-400">
+                        {professionalExperience.length}/1200 (self-reported)
+                      </p>
+                    </div>
+
+                    <Input
+                      label="Education & Qualifications"
+                      value={education}
+                      onChange={(event) => setEducation(event.target.value)}
+                      maxLength={200}
+                      placeholder="e.g. LL.B., University of Punjab"
+                    />
+                  </div>
+
+                  <div>
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-600">Languages</p>
+                    <div className="flex flex-wrap gap-2">
+                      {LAWYER_LANGUAGES.map((language) => {
+                        const selected = languages.includes(language);
+                        return (
+                          <button
+                            key={language}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => toggleOption(language, languages, setLanguages, 8, 'languages')}
+                            className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                              selected
+                                ? 'border-[#1A365D] bg-[#1A365D] text-white'
+                                : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            {language}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-600">Courts &amp; Forums</p>
+                    <div className="flex flex-wrap gap-2">
+                      {LAWYER_COURT_LEVELS.map((level) => {
+                        const selected = courtLevels.includes(level);
+                        return (
+                          <button
+                            key={level}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => toggleOption(level, courtLevels, setCourtLevels, 5, 'court levels')}
+                            className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                              selected
+                                ? 'border-[#1A365D] bg-[#1A365D] text-white'
+                                : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            {COURT_LEVEL_LABELS[level]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-600">Consultation Format</p>
+                    <div className="flex flex-wrap gap-2">
+                      {LAWYER_CONSULTATION_MODES.map((mode) => {
+                        const selected = consultationModes.includes(mode);
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => toggleOption(mode, consultationModes, setConsultationModes, 2, 'consultation formats')}
+                            className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                              selected
+                                ? 'border-[#1A365D] bg-[#1A365D] text-white'
+                                : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            {CONSULTATION_MODE_LABELS[mode]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <p className="text-xs leading-relaxed text-slate-500">
+                    These profile details are provided by you. The Bar Council badge only confirms credential review.
+                  </p>
                 </div>
               )}
 
@@ -583,6 +751,13 @@ export const ProfileView: React.FC = () => {
           </div>
         </div>
       </Modal>
+      {isLawyer && user && (
+        <PublicProfileModal
+          isOpen={showPublicProfile}
+          onClose={() => setShowPublicProfile(false)}
+          userId={user.id}
+        />
+      )}
     </div>
   );
 };

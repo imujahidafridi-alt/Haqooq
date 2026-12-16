@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, StyleSheet, TextInput, Text, Alert,
+  View, StyleSheet, TextInput, Text, Alert, AccessibilityInfo,
   TouchableOpacity, ActivityIndicator, KeyboardAvoidingView,
-  Platform, TouchableWithoutFeedback, Keyboard, ScrollView
+  Platform, TouchableWithoutFeedback, Keyboard, ScrollView, Modal
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuthStore } from '../../../store/authStore';
@@ -11,80 +11,78 @@ import { UserRole } from '../../../types/models';
 import { GoogleSignin, statusCodes, isErrorWithCode } from '@react-native-google-signin/google-signin';
 import { Ionicons } from '@expo/vector-icons';
 import { handleAuthError } from '../../../utils/authErrorHandler';
-import { CITIES, CANONICAL_PRACTICE_AREAS } from '../../../constants/legalDomains';
+import { CITIES, CANONICAL_PRACTICE_AREAS, PracticeArea } from '../../../constants/legalDomains';
+import { BAR_COUNCILS } from '../../../constants/barCouncils';
 import { KeyboardAwareScrollView, KeyboardAwareTextInput } from '../../../components/ui/KeyboardAwareScrollView';
 
 export const RegisterScreen = ({ navigation }: any) => {
+  const [phone, setPhone] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
+  const [barCouncil, setBarCouncil] = useState('');
+  const [councilPickerOpen, setCouncilPickerOpen] = useState(false);
+  const [licenseNumber, setLicenseNumber] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [role, setRole] = useState<UserRole>('client');
   const [city, setCity] = useState('');
-  const [specialization, setSpecialization] = useState<string>('');
+  const [specialization, setSpecialization] = useState<PracticeArea[]>([]);
   const [isLocalLoading, setIsLocalLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [method, setMethod] = useState<'email' | 'google'>('email');
+  const [step, setStep] = useState(0);
+  const [sameNumber, setSameNumber] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const refs = useRef<Record<string, TextInput | null>>({});
+  const scrollRef = useRef<ScrollView>(null);
+  useEffect(() => { if (sameNumber) setWhatsapp(phone); }, [phone, sameNumber]);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const { setUser } = useAuthStore();
 
-  const validateInputs = () => {
-    if (!displayName.trim()) {
-      Alert.alert('Validation Error', 'Please enter your full name.');
-      return false;
+  const toggleSpecialization = (area: PracticeArea) => {
+    if (specialization.includes(area)) {
+      setSpecialization(specialization.filter(item => item !== area));
+      return;
     }
-    if (!email.trim() || !password.trim()) {
-      Alert.alert('Validation Error', 'Please enter email and password.');
-      return false;
+    if (specialization.length >= 5) {
+      Alert.alert('Selection Limit', 'You can select up to 5 practice areas.');
+      return;
     }
-    if (password !== confirmPassword) {
-      Alert.alert('Password Mismatch', 'Passwords do not match. Please ensure both password fields are identical.');
-      return false;
-    }
-    
-    // Enterprise stringency: Minimum 8 characters, at least 1 uppercase, 1 lowercase, and 1 number.
-    const strongPasswordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[a-zA-Z\d\w\W]{8,}$/;
-    if (!strongPasswordRegex.test(password)) {
-      Alert.alert(
-        'Weak Password',
-        'Password must be at least 8 characters long and include an uppercase letter, a lowercase letter, and a number.'
-      );
-      return false;
-    }
-    
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      Alert.alert('Validation Error', 'Please enter a valid email address.');
-      return false;
-    }
+    setSpecialization([...specialization, area]);
+  };
 
-    if (role === 'lawyer') {
-      if (!city) {
-        Alert.alert('Validation Error', 'Please select your city.');
-        return false;
-      }
-      if (!specialization) {
-        Alert.alert('Validation Error', 'Please select your specialization category.');
-        return false;
-      }
+  const validate = (account: boolean, professional: boolean) => {
+    const next: Record<string, string> = {};
+    const validNumber = (value: string) => /^03[0-9]{9}$/.test(value.trim());
+    if (account && method === 'email') {
+      if (!displayName.trim()) next.displayName = 'Enter your full name.';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) next.email = 'Enter a valid email address.';
+      if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[\s\S]{8,}$/.test(password)) next.password = 'Use 8 or more characters with uppercase, lowercase and a number.';
+      if (password !== confirmPassword) next.confirmPassword = 'Passwords do not match.';
     }
-
+    if (account && !validNumber(phone)) next.phone = 'Enter an 11-digit mobile number starting with 03.';
+    if (account && !validNumber(whatsapp)) next.whatsapp = 'Enter an 11-digit WhatsApp number starting with 03.';
+    if (professional && role === 'lawyer') {
+      if (!barCouncil) next.barCouncil = 'Select your Bar Council.';
+      if (!licenseNumber.trim()) next.licenseNumber = 'Enter your enrollment or license number.';
+      if (!city) next.city = 'Select your primary practice city.';
+      if (!specialization.length) next.specialization = 'Select at least one practice area.';
+    }
+    setErrors(next);
+    const first = Object.keys(next)[0];
+    if (first) {
+      AccessibilityInfo.announceForAccessibility(next[first]);
+      if (refs.current[first]) refs.current[first]?.focus();
+      else scrollRef.current?.scrollToEnd({ animated: true });
+      return false;
+    }
     return true;
   };
 
   const handleGoogleRegisterBtn = async () => {
-    if (role === 'lawyer') {
-      if (!city) {
-        Alert.alert('Validation Error', 'Please select your city before signing up with Google.');
-        return;
-      }
-      if (!specialization) {
-        Alert.alert('Validation Error', 'Please select your specialization before signing up with Google.');
-        return;
-      }
-    }
-
     try {
       setIsGoogleLoading(true);
       await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
@@ -96,7 +94,7 @@ export const RegisterScreen = ({ navigation }: any) => {
           idToken, 
           role, 
           true,
-          { city: city || undefined, specialization: role === 'lawyer' && specialization ? [specialization] : [] }
+          { city: city || undefined, specialization: role === 'lawyer' ? specialization : [], phone: phone.trim(), whatsapp: whatsapp.trim(), ...(role === 'lawyer' ? { barCouncil: barCouncil.trim(), licenseNumber: licenseNumber.trim() } : {}) }
         );
         setUser(profile);
       } else {
@@ -121,7 +119,12 @@ export const RegisterScreen = ({ navigation }: any) => {
   };
 
   const handleRegister = async () => {
-    if (!validateInputs()) return;
+    if (role === 'lawyer' && step === 0) {
+      if (validate(true, false)) { Keyboard.dismiss(); setStep(1); scrollRef.current?.scrollTo({ y: 0, animated: true }); }
+      return;
+    }
+    if (!validate(role !== 'lawyer', true)) return;
+    if (method === 'google') { await handleGoogleRegisterBtn(); return; }
 
     try {
       Keyboard.dismiss();
@@ -132,7 +135,8 @@ export const RegisterScreen = ({ navigation }: any) => {
         role, 
         displayName,
         city || undefined,
-        role === 'lawyer' && specialization ? [specialization] : undefined
+        role === 'lawyer' ? specialization : undefined,
+        { phone: phone.trim(), whatsapp: whatsapp.trim(), ...(role === 'lawyer' ? { barCouncil: barCouncil.trim(), licenseNumber: licenseNumber.trim() } : {}) }
       );
       setUser(profile);
     } catch (error: any) {
@@ -147,6 +151,7 @@ export const RegisterScreen = ({ navigation }: any) => {
   return (
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAwareScrollView
+        ref={scrollRef}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -166,7 +171,8 @@ export const RegisterScreen = ({ navigation }: any) => {
               <View style={styles.roleContainer}>
                 <TouchableOpacity
                   style={[styles.roleButton, role === 'client' && styles.roleActive, isLoading && { opacity: 0.7 }]}
-                  onPress={() => !isLoading && setRole('client')}
+                  accessibilityRole="radio" accessibilityState={{ selected: role === 'client', disabled: isLoading }}
+                  onPress={() => { if (!isLoading) { setRole('client'); setStep(0); setErrors({}); } }}
                   activeOpacity={0.7}
                 >
                   <Ionicons name="person-outline" size={20} color={role === 'client' ? '#fff' : '#64748B'} style={styles.roleIcon} />
@@ -175,7 +181,8 @@ export const RegisterScreen = ({ navigation }: any) => {
 
                 <TouchableOpacity
                   style={[styles.roleButton, role === 'lawyer' && styles.roleActive, isLoading && { opacity: 0.7 }]}
-                  onPress={() => !isLoading && setRole('lawyer')}
+                  accessibilityRole="radio" accessibilityState={{ selected: role === 'lawyer', disabled: isLoading }}
+                  onPress={() => { if (!isLoading) { setRole('lawyer'); setStep(0); setErrors({}); } }}
                   activeOpacity={0.7}
                 >
                   <Ionicons name="briefcase-outline" size={20} color={role === 'lawyer' ? '#fff' : '#64748B'} style={styles.roleIcon} />
@@ -186,76 +193,71 @@ export const RegisterScreen = ({ navigation }: any) => {
 
             {/* Form Section */}
             <View style={styles.formContainer}>
-              <View style={[styles.inputContainer, isLoading && styles.inputDisabled]}>
-                <Ionicons name="person-circle-outline" size={20} color="#64748B" style={styles.inputIcon} />
-                <KeyboardAwareTextInput
-                  style={styles.input}
-                  placeholder="Full Name"
-                  placeholderTextColor="#94A3B8"
-                  autoCapitalize="words"
-                  value={displayName}
-                  onChangeText={setDisplayName}
-                  editable={!isLoading}
-                />
-              </View>
-
-              <View style={[styles.inputContainer, isLoading && styles.inputDisabled]}>
-                <Ionicons name="mail-outline" size={20} color="#64748B" style={styles.inputIcon} />
-                <KeyboardAwareTextInput
-                  style={styles.input}
-                  placeholder="Email Address"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={email}
-                  onChangeText={setEmail}
-                  editable={!isLoading}
-                />
-              </View>
-
-              <View style={[styles.inputContainer, isLoading && styles.inputDisabled]}>
-                <Ionicons name="lock-closed-outline" size={20} color="#64748B" style={styles.inputIcon} />
-                <KeyboardAwareTextInput
-                  style={styles.input}
-                  placeholder="Password"
-                  placeholderTextColor="#94A3B8"
-                  secureTextEntry={!showPassword}
-                  value={password}
-                  onChangeText={setPassword}
-                  editable={!isLoading}
-                />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} disabled={isLoading}>
-                  <Ionicons name={showPassword ? "eye-outline" : "eye-off-outline"} size={20} color="#64748B" />
+              {role === 'lawyer' && <Text style={styles.sectionTitle}>{step === 0 ? 'Step 1 of 2 ? Account and contact' : 'Step 2 of 2 ? Professional details'}</Text>}
+              {(role !== 'lawyer' || step === 0) && <>
+                <Text style={styles.sectionTitle}>Account details</Text>
+                <View style={styles.roleContainer}>
+                  {(['email', 'google'] as const).map(option => (
+                    <TouchableOpacity key={option} style={[styles.roleButton, method === option && styles.roleActive]}
+                      accessibilityRole="radio" accessibilityState={{ selected: method === option }}
+                      onPress={() => { setMethod(option); setErrors({}); }} disabled={isLoading}>
+                      <Text style={method === option ? styles.roleTextActive : styles.roleText}>{option === 'email' ? 'Email' : 'Google'}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                {method === 'email' ? <>
+                  <Text style={styles.label}>Full legal name</Text>
+                  <View style={styles.inputContainer}><KeyboardAwareTextInput ref={node => { refs.current.displayName = node; }} accessibilityLabel="Full legal name" style={styles.input} value={displayName} onChangeText={setDisplayName} autoCapitalize="words" autoComplete="name" editable={!isLoading} /></View>
+                  {errors.displayName && <Text style={styles.errorText}>{errors.displayName}</Text>}
+                  <Text style={styles.label}>Email address</Text>
+                  <View style={styles.inputContainer}><KeyboardAwareTextInput ref={node => { refs.current.email = node; }} accessibilityLabel="Email address" style={styles.input} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" editable={!isLoading} /></View>
+                  {errors.email && <Text style={styles.errorText}>{errors.email}</Text>}
+                  <Text style={styles.label}>Password</Text>
+                  <View style={styles.inputContainer}><KeyboardAwareTextInput ref={node => { refs.current.password = node; }} accessibilityLabel="Password" style={styles.input} value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoComplete="new-password" editable={!isLoading} />
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={showPassword ? 'Hide password' : 'Show password'} onPress={() => setShowPassword(!showPassword)}><Ionicons name={showPassword ? 'eye-outline' : 'eye-off-outline'} size={22} /></TouchableOpacity></View>
+                  <Text style={styles.helperText}>At least 8 characters, including uppercase, lowercase and a number.</Text>
+                  {errors.password && <Text style={styles.errorText}>{errors.password}</Text>}
+                  <Text style={styles.label}>Re-type password</Text>
+                  <View style={styles.inputContainer}><KeyboardAwareTextInput ref={node => { refs.current.confirmPassword = node; }} accessibilityLabel="Confirm password" style={styles.input} value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry={!showConfirmPassword} editable={!isLoading} />
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'} onPress={() => setShowConfirmPassword(!showConfirmPassword)}><Ionicons name={showConfirmPassword ? 'eye-outline' : 'eye-off-outline'} size={22} /></TouchableOpacity></View>
+                  {errors.confirmPassword && <Text style={styles.errorText}>{errors.confirmPassword}</Text>}
+                </> : <Text style={styles.helperText}>You will choose your Google account after entering your details.</Text>}
+                <Text style={styles.sectionTitle}>Contact details</Text>
+                <Text style={styles.label}>Phone number</Text>
+                <View style={styles.inputContainer}><KeyboardAwareTextInput ref={node => { refs.current.phone = node; }} accessibilityLabel="Phone number" style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="03XXXXXXXXX" editable={!isLoading} /></View>
+                <Text style={styles.helperText}>Enter 11 digits starting with 03.</Text>
+                {errors.phone && <Text style={styles.errorText}>{errors.phone}</Text>}
+                <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: sameNumber }} onPress={() => setSameNumber(!sameNumber)} disabled={isLoading} style={styles.checkRow}>
+                  <Ionicons name={sameNumber ? 'checkbox' : 'square-outline'} size={22} color="#1A365D" /><Text style={styles.checkText}>WhatsApp number is the same as my phone</Text>
                 </TouchableOpacity>
-              </View>
-
-              <View style={[styles.inputContainer, isLoading && styles.inputDisabled]}>
-                <Ionicons name="shield-checkmark-outline" size={20} color="#64748B" style={styles.inputIcon} />
-                <KeyboardAwareTextInput
-                  style={styles.input}
-                  placeholder="Confirm Password"
-                  placeholderTextColor="#94A3B8"
-                  secureTextEntry={!showConfirmPassword}
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  editable={!isLoading}
-                />
-                <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} disabled={isLoading}>
-                  <Ionicons name={showConfirmPassword ? "eye-outline" : "eye-off-outline"} size={20} color="#64748B" />
-                </TouchableOpacity>
-              </View>
-
+                <Text style={[styles.label, sameNumber && styles.disabledLabel]}>WhatsApp number</Text>
+                <View style={[styles.inputContainer, sameNumber && styles.inputDisabled]}><KeyboardAwareTextInput ref={node => { refs.current.whatsapp = node; }} accessibilityLabel="WhatsApp number" accessibilityState={{ disabled: isLoading || sameNumber }} style={[styles.input, sameNumber && styles.disabledLabel]} value={whatsapp} onChangeText={setWhatsapp} keyboardType="phone-pad" placeholder="03XXXXXXXXX" editable={!isLoading && !sameNumber} /></View>
+                {errors.whatsapp && <Text style={styles.errorText}>{errors.whatsapp}</Text>}
+              </>}
+              {(role !== 'lawyer' || step === 1) && <>
+                {role === 'lawyer' && <>
+                  <Text style={styles.sectionTitle}>Professional details</Text>
+                  <Text style={styles.label}>Bar Council</Text>
+                  <TouchableOpacity style={styles.inputContainer} accessibilityRole="button" accessibilityLabel="Bar Council" accessibilityHint="Select your Bar Council" onPress={() => setCouncilPickerOpen(true)} disabled={isLoading}>
+                    <Text style={[styles.input, styles.selectText, !barCouncil && styles.selectPlaceholder]}>{barCouncil || 'Select your Bar Council'}</Text>
+                    <Ionicons name="chevron-down" size={20} color="#64748B" />
+                  </TouchableOpacity>
+                  {errors.barCouncil && <Text style={styles.errorText}>{errors.barCouncil}</Text>}
+                  <Text style={styles.label}>Enrollment / license number</Text>
+                  <View style={styles.inputContainer}><KeyboardAwareTextInput ref={node => { refs.current.licenseNumber = node; }} accessibilityLabel="Enrollment or license number" style={styles.input} value={licenseNumber} onChangeText={setLicenseNumber} editable={!isLoading} /></View>
+                  {errors.licenseNumber && <Text style={styles.errorText}>{errors.licenseNumber}</Text>}
+                </>}
               {role === 'lawyer' ? (
                 <View style={styles.lawyerSetupContainer}>
-                  <Text style={styles.sectionTitle}>Advocate Details</Text>
+                  <Text style={styles.sectionTitle}>Lawyer Details</Text>
                   
-                  <Text style={styles.label}>Select Primary City</Text>
+                  <Text style={styles.label}>Primary Practice City</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
                     {CITIES.map((c) => (
                       <TouchableOpacity
                         key={c}
                         style={[styles.chip, city === c && styles.chipActive]}
+                        accessibilityRole="radio" accessibilityState={{ selected: city === c }}
                         onPress={() => setCity(c)}
                         activeOpacity={0.7}
                       >
@@ -264,29 +266,39 @@ export const RegisterScreen = ({ navigation }: any) => {
                     ))}
                   </ScrollView>
 
-                  <Text style={styles.label}>Select Practice Area</Text>
+                  {errors.city && <Text accessibilityRole="alert" style={styles.errorText}>{errors.city}</Text>}
+                  <Text style={styles.label}>Practice Areas (choose 1 to 5)</Text>
+                  <Text style={styles.helperText}>{specialization.length}/5 selected</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
                     {CANONICAL_PRACTICE_AREAS.map((cat) => (
                       <TouchableOpacity
                         key={cat}
-                        style={[styles.chip, specialization === cat && styles.chipActive]}
-                        onPress={() => setSpecialization(cat)}
+                        style={[styles.chip, specialization.includes(cat) && styles.chipActive]}
+                        accessibilityRole="checkbox" accessibilityState={{ checked: specialization.includes(cat) }}
+                        onPress={() => toggleSpecialization(cat)}
                         activeOpacity={0.7}
                       >
-                        <Text style={[styles.chipText, specialization === cat && styles.chipTextActive]}>{cat}</Text>
+                        <Text style={[styles.chipText, specialization.includes(cat) && styles.chipTextActive]}>{cat}</Text>
                       </TouchableOpacity>
                     ))}
                   </ScrollView>
+                  {errors.specialization && <Text accessibilityRole="alert" style={styles.errorText}>{errors.specialization}</Text>}
+                  <Text style={styles.helperText}>
+                    After signup, upload your Bar Council license or enrollment certificate for review.
+                    Lawyer accounts remain pending until credentials are approved.
+                  </Text>
                 </View>
               ) : (
                 <View style={styles.lawyerSetupContainer}>
-                  <Text style={styles.sectionTitle}>Your Location</Text>
-                  <Text style={styles.label}>Select City (Optional - Auto-fills case location)</Text>
+                  <Text style={styles.sectionTitle}>Client Location</Text>
+                  <Text style={styles.label}>City (optional)</Text>
+                  <Text style={styles.helperText}>Used to prefill the location when you post a case.</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
                     {CITIES.map((c) => (
                       <TouchableOpacity
                         key={c}
                         style={[styles.chip, city === c && styles.chipActive]}
+                        accessibilityRole="radio" accessibilityState={{ selected: city === c }}
                         onPress={() => setCity(city === c ? '' : c)}
                         activeOpacity={0.7}
                       >
@@ -297,6 +309,8 @@ export const RegisterScreen = ({ navigation }: any) => {
                 </View>
               )}
 
+              </>}
+              {role === 'lawyer' && step === 1 && <TouchableOpacity accessibilityRole="button" onPress={() => { setStep(0); setErrors({}); scrollRef.current?.scrollTo({ y: 0, animated: true }); }}><Text style={styles.label}>Back to account details</Text></TouchableOpacity>}
               <TouchableOpacity 
                 style={[styles.primaryBtn, isLoading && styles.primaryBtnDisabled]} 
                 onPress={handleRegister}
@@ -305,34 +319,10 @@ export const RegisterScreen = ({ navigation }: any) => {
                 {isLocalLoading ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
-                  <Text style={styles.primaryBtnText}>Register</Text>
+                  <Text style={styles.primaryBtnText}>{role === 'lawyer' && step === 0 ? 'Continue' : method === 'google' ? 'Continue with Google' : 'Create account'}</Text>
                 )}
               </TouchableOpacity>
             </View>
-
-            {/* Divider */}
-            <View style={styles.divider}>
-              <View style={styles.line} />
-              <Text style={styles.orText}>OR</Text>
-              <View style={styles.line} />
-            </View>
-
-            {/* Social Auth */}
-            <TouchableOpacity
-              style={[styles.googleBtn, isLoading && styles.googleBtnDisabled]}
-              onPress={handleGoogleRegisterBtn}
-              disabled={isLoading}
-              activeOpacity={0.7}
-            >
-              {isGoogleLoading ? (
-                <ActivityIndicator size="small" color="#333" />
-              ) : (
-                <>
-                  <Ionicons name="logo-google" size={20} color="#DB4437" style={{ marginRight: 12 }} />
-                  <Text style={styles.googleBtnText}>Sign up with Google</Text>
-                </>
-              )}
-            </TouchableOpacity>
 
             {/* Footer */}
             <View style={styles.footer}>
@@ -344,6 +334,24 @@ export const RegisterScreen = ({ navigation }: any) => {
           </View>
         </TouchableWithoutFeedback>
       </KeyboardAwareScrollView>
+      <Modal visible={councilPickerOpen} transparent animationType="fade" onRequestClose={() => setCouncilPickerOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard} accessibilityViewIsModal>
+            <Text style={styles.sectionTitle}>Select your Bar Council</Text>
+            <ScrollView>
+              {BAR_COUNCILS.map(council => (
+                <TouchableOpacity key={council} style={styles.councilOption} accessibilityRole="radio" accessibilityState={{ selected: barCouncil === council }} onPress={() => { setBarCouncil(council); setErrors(current => ({ ...current, barCouncil: '' })); setCouncilPickerOpen(false); }}>
+                  <Text style={styles.councilText}>{council}</Text>
+                  {barCouncil === council && <Ionicons name="checkmark" size={20} color="#1A365D" />}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <TouchableOpacity accessibilityRole="button" onPress={() => setCouncilPickerOpen(false)} style={styles.councilOption}>
+              <Text style={styles.councilText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -432,10 +440,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     height: 56,
   },
+  errorText: { color: '#B91C1C', fontSize: 13, marginBottom: 8 },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 8 },
+  checkText: { color: '#334155', fontSize: 14, flexShrink: 1 },
   inputDisabled: {
     backgroundColor: '#F1F5F9',
     opacity: 0.7,
   },
+  disabledLabel: {
+    color: '#94A3B8',
+  },
+  selectText: { textAlignVertical: 'center' },
+  selectPlaceholder: { color: '#94A3B8' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.55)', justifyContent: 'center', padding: 24 },
+  modalCard: { backgroundColor: '#fff', borderRadius: 16, padding: 20, maxHeight: '80%' },
+  councilOption: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: '#E2E8F0', paddingVertical: 12 },
+  councilText: { fontSize: 15, color: '#0F172A', flexShrink: 1 },
   inputIcon: {
     marginRight: 10,
   },
@@ -542,6 +562,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#475569',
     marginTop: 8,
+    marginBottom: 8,
+  },
+  helperText: {
+    fontSize: 12,
+    color: '#64748B',
+    lineHeight: 18,
     marginBottom: 8,
   },
   chipScroll: {

@@ -31,7 +31,7 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin() || (isActiveUser() && resource != null && resource.data.status in ['verified', 'pending', 'under_review']);
-      allow create: if isOwner(userId) && request.resource.data.id == userId && (
+      allow create: if isOwner(userId) && request.resource.data.id == userId && !request.resource.data.keys().hasAny(['verifiedAt', 'verifiedBy', 'verificationMethod', 'statusBeforeSuspension', 'barCouncil', 'licenseNumber', 'credentialUrl']) && (
         (
           request.resource.data.role == 'client' &&
           request.resource.data.status == 'verified' &&
@@ -39,7 +39,7 @@ service cloud.firestore {
           request.resource.data.isPremium == false
         ) || (
           request.resource.data.role == 'lawyer' &&
-          request.resource.data.status in ['pending', 'verified', 'under_review'] &&
+          request.resource.data.status == 'pending' &&
           request.resource.data.credits == 10 &&
           request.resource.data.isPremium == false
         )
@@ -60,8 +60,15 @@ service cloud.firestore {
           'discoveryScore',
           'createdAt',
           'verifiedAt',
+          'verifiedBy',
+          'verificationMethod',
+          'statusBeforeSuspension',
+          'barCouncil',
+          'licenseNumber',
+          'credentialUrl',
           'rejectionReason'
         ]) &&
+        (resource.data.role != 'lawyer' || resource.data.status in ['pending', 'rejected'] || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['barCouncil', 'licenseNumber', 'credentialUrl'])) &&
         (
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['specialization']) ||
           (
@@ -69,14 +76,121 @@ service cloud.firestore {
             request.resource.data.specialization.size() >= 1 &&
             request.resource.data.specialization.size() <= 5
           )
+        ) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'bio',
+            'professionalExperience',
+            'education',
+            'languages',
+            'courtLevels',
+            'consultationModes'
+          ]) ||
+          request.resource.data.role == 'lawyer'
+        ) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['bio']) ||
+          (request.resource.data.bio is string && request.resource.data.bio.size() <= 600)
+        ) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['professionalExperience']) ||
+          (
+            request.resource.data.role == 'lawyer' &&
+            request.resource.data.professionalExperience is string &&
+            request.resource.data.professionalExperience.size() <= 1200
+          )
+        ) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['education']) ||
+          (request.resource.data.education is string && request.resource.data.education.size() <= 200)
+        ) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['languages']) ||
+          (
+            request.resource.data.languages is list &&
+            request.resource.data.languages.size() <= 8 &&
+            request.resource.data.languages.hasOnly([
+              'English',
+              'Urdu',
+              'Punjabi',
+              'Pashto',
+              'Sindhi',
+              'Balochi',
+              'Saraiki',
+              'Hindko',
+              'Kashmiri',
+              'Arabic'
+            ])
+          )
+        ) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['courtLevels']) ||
+          (
+            request.resource.data.courtLevels is list &&
+            request.resource.data.courtLevels.size() <= 5 &&
+            request.resource.data.courtLevels.hasOnly([
+              'district',
+              'high_court',
+              'supreme_court',
+              'tribunal',
+              'other'
+            ])
+          )
+        ) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['consultationModes']) ||
+          (
+            request.resource.data.consultationModes is list &&
+            request.resource.data.consultationModes.size() <= 2 &&
+            request.resource.data.consultationModes.hasOnly(['online', 'in_person'])
+          )
         )
+      ) || (
+        isOwner(userId) && resource.data.role == 'lawyer' &&
+        resource.data.status in ['pending', 'rejected', 'more_info'] &&
+        request.resource.data.status == 'under_review' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        getAfter(/databases/$(database)/documents/lawyer_verifications/$(userId)).data.status == 'submitted'
       ) || isAdmin();
       allow delete: if isOwner(userId) || isAdmin();
     }
 
+    match /lawyer_verifications/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      function validDraft() {
+        return isOwner(userId) && isActiveUser() && getUserData().role == 'lawyer' &&
+          getUserData().status in ['pending', 'rejected', 'more_info'] &&
+          request.resource.data.status == 'draft' &&
+          request.resource.data.fullName is string && request.resource.data.fullName.size() <= 150 &&
+          request.resource.data.barCouncil is string && request.resource.data.barCouncil.size() <= 100 &&
+          request.resource.data.licenseNumber is string && request.resource.data.licenseNumber.size() <= 100 &&
+          request.resource.data.courtLevel in ['', 'lower_court', 'high_court', 'supreme_court'] &&
+          request.resource.data.enrollmentDate is string && request.resource.data.expiryDate is string &&
+          request.resource.data.relativeName is string && request.resource.data.relativeName.size() <= 150;
+      }
+      allow create: if validDraft() && request.resource.data.keys().hasOnly(['fullName', 'barCouncil', 'licenseNumber', 'courtLevel', 'enrollmentDate', 'expiryDate', 'relativeName', 'status']);
+      allow update: if validDraft() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName', 'barCouncil', 'licenseNumber', 'courtLevel', 'enrollmentDate', 'expiryDate', 'relativeName', 'status']);
+      allow create, update: if isOwner(userId) && isActiveUser() &&
+        getUserData().role == 'lawyer' &&
+        getUserData().status in ['pending', 'rejected', 'more_info'] &&
+        request.resource.data.keys().hasOnly(['fullName', 'barCouncil', 'licenseNumber', 'courtLevel', 'enrollmentDate', 'expiryDate', 'relativeName', 'documentPath', 'declaration', 'status', 'submittedAt']) &&
+        request.resource.data.fullName is string && request.resource.data.fullName.size() > 0 && request.resource.data.fullName.size() <= 150 &&
+        request.resource.data.barCouncil is string && request.resource.data.barCouncil.size() > 0 && request.resource.data.barCouncil.size() <= 100 &&
+        request.resource.data.licenseNumber is string && request.resource.data.licenseNumber.size() > 0 && request.resource.data.licenseNumber.size() <= 100 &&
+        request.resource.data.courtLevel in ['lower_court', 'high_court', 'supreme_court'] &&
+        request.resource.data.enrollmentDate is string && request.resource.data.expiryDate is string &&
+        request.resource.data.relativeName is string && request.resource.data.relativeName.size() <= 150 &&
+        request.resource.data.documentPath is string &&
+        request.resource.data.documentPath.matches('^credentials/' + userId + '/[^/]+$') &&
+        request.resource.data.declaration == true && request.resource.data.status == 'submitted' &&
+        request.resource.data.submittedAt is int &&
+        getAfter(/databases/$(database)/documents/users/$(userId)).data.status == 'under_review';
+      allow delete: if false;
+    }
+
     match /cases/{caseId} {
       allow read: if (isActiveUser() && resource != null && resource.data.clientId == request.auth.uid) ||
-                     (isLawyer() && resource != null && (resource.data.status == 'open' || resource.data.assignedLawyerId == request.auth.uid)) ||
+                     (isVerifiedLawyer() && resource != null && (resource.data.status == 'open' || resource.data.assignedLawyerId == request.auth.uid)) ||
                      isAdmin();
 
       allow create: if isActiveUser() &&
@@ -118,9 +232,14 @@ service cloud.firestore {
           'timeline'
         ])
       ) || (
-        isLawyer() &&
-        resource != null &&
-        resource.data.assignedLawyerId == request.auth.uid
+        isActiveUser() && resource.data.status == 'active' &&
+        (resource.data.clientId == request.auth.uid || resource.data.assignedLawyerId == request.auth.uid) &&
+        request.resource.data.status == 'closed' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'timeline', 'updatedAt'])
+      ) || (
+        isVerifiedLawyer() && resource.data.status == 'active' &&
+        resource.data.assignedLawyerId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['timeline', 'updatedAt'])
       ) || isAdmin();
 
       allow delete: if isAdmin();
@@ -149,16 +268,15 @@ service cloud.firestore {
                      (resource != null && isActiveUser() && get(/databases/$(database)/documents/cases/$(resource.data.caseId)).data.clientId == request.auth.uid) ||
                      isAdmin();
 
-      allow update: if resource != null &&
-                       isActiveUser() && 
-                       get(/databases/$(database)/documents/cases/$(resource.data.caseId)).data.clientId == request.auth.uid &&
-                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
-                       request.resource.data.status in ['accepted', 'rejected'];
+      allow update: if false; // Assignment is committed by acceptCaseProposal.
       allow delete: if false;
     }
 
     match /chats/{chatId} {
-      allow read, update: if isActiveUser() && (resource.data.participants.hasAny([request.auth.uid]) || isAdmin());
+      allow get: if isActiveUser() && (resource == null || request.auth.uid in resource.data.participants || isAdmin());
+      allow list: if isActiveUser() && (request.auth.uid in resource.data.participants || isAdmin());
+      allow update: if isActiveUser() && request.auth.uid in resource.data.participants &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt', 'lastMessage', 'unreadCount']);
       allow create: if isActiveUser() && 
                        request.resource.data.participants.size() == 2 &&
                        request.resource.data.participants.hasAll([request.auth.uid]) &&
@@ -174,7 +292,10 @@ service cloud.firestore {
                        );
       
       match /messages/{messageId} {
-        allow read, write: if isActiveUser() && (get(/databases/$(database)/documents/chats/$(chatId)).data.participants.hasAny([request.auth.uid]) || isAdmin());
+        allow read: if isActiveUser() && (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants || isAdmin());
+        allow create: if isActiveUser() && request.resource.data.senderId == request.auth.uid &&
+                         request.resource.data.chatId == chatId && request.resource.data.text is string &&
+                         request.auth.uid in getAfter(/databases/$(database)/documents/chats/$(chatId)).data.participants;
       }
     }
 
@@ -229,6 +350,10 @@ service cloud.firestore {
     match /reviews/{reviewId} {
       allow create: if isActiveUser() && 
                        request.resource.data.clientId == request.auth.uid &&
+                       reviewId == request.resource.data.caseId &&
+                       get(/databases/$(database)/documents/cases/$(reviewId)).data.get('hasBeenRated', false) == false &&
+                       get(/databases/$(database)/documents/cases/$(reviewId)).data.assignedLawyerId == request.resource.data.lawyerId &&
+                       request.resource.data.rating is int &&
                        request.resource.data.rating >= 1 && request.resource.data.rating <= 5 &&
                        get(/databases/$(database)/documents/cases/$(request.resource.data.caseId)).data.clientId == request.auth.uid &&
                        get(/databases/$(database)/documents/cases/$(request.resource.data.caseId)).data.status == 'closed';

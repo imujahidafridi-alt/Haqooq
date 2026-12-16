@@ -3,7 +3,14 @@ import { View, StyleSheet, Text, ActivityIndicator, ScrollView, Alert, Touchable
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { getDoc, doc } from 'firebase/firestore';
 import { db } from '../../../services/firebaseConfig';
-import { PublicLawyerProfile } from '../../../types/models';
+import { CourtLevel, UserStatus } from '../../../types/models';
+import {
+  CONSULTATION_MODE_LABELS,
+  COURT_LEVEL_LABELS,
+  LAWYER_CONSULTATION_MODES,
+  LAWYER_COURT_LEVELS,
+  LAWYER_LANGUAGES,
+} from '../../../constants/legalDomains';
 import { publicLawyerProfileSchema } from '../../../types/schemas';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Colors } from '../../../utils/Colors';
@@ -11,7 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Card } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { useAuthStore } from '../../../store/authStore';
-import { isVerifiedLawyer } from '../../../utils/userUtils';
+import { getLawyerVerificationStatusLabel, isVerifiedLawyer } from '../../../utils/userUtils';
 
 export const PublicProfileScreen = () => {
   const route = useRoute<any>();
@@ -22,12 +29,17 @@ export const PublicProfileScreen = () => {
   const [profile, setProfile] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [isInitiating, setIsInitiating] = useState(false);
+  const [profileUnavailable, setProfileUnavailable] = useState(false);
 
   useEffect(() => {
     if (!userId) {
       setLoading(false);
       return;
     }
+
+    setLoading(true);
+    setProfile(null);
+    setProfileUnavailable(false);
 
     const fetchProfile = async () => {
       try {
@@ -36,6 +48,13 @@ export const PublicProfileScreen = () => {
           const data = userDoc.data();
           
           if (data.role === 'lawyer') {
+            const validStatuses: UserStatus[] = ['pending', 'under_review', 'more_info', 'verified', 'rejected', 'suspended'];
+            const status: UserStatus = validStatuses.includes(data.status) ? data.status : 'pending';
+            if (status !== 'verified' && currentUser?.id !== userDoc.id) {
+              setProfileUnavailable(true);
+              return;
+            }
+
             // Validate & sanitize via strict public projection (Zero PII exposed)
             const rawPublic = {
               id: userDoc.id,
@@ -43,21 +62,46 @@ export const PublicProfileScreen = () => {
               photoURL: data.photoURL || null,
               city: data.city || 'Pakistan',
               specialization: Array.isArray(data.specialization) ? data.specialization : [],
-              experienceYears: typeof data.experienceYears === 'number' ? data.experienceYears : 0,
               rating: typeof data.rating === 'number' ? data.rating : 0,
               ratingCount: typeof data.ratingCount === 'number' ? data.ratingCount : 0,
               isPremium: Boolean(data.isPremium),
               discoveryScore: typeof data.discoveryScore === 'number' ? data.discoveryScore : 0,
-              status: data.status === 'verified' ? ('verified' as const) : 'verified',
+              status,
+              bio: typeof data.bio === 'string' ? data.bio.slice(0, 600) : undefined,
+              professionalExperience:
+                typeof data.professionalExperience === 'string'
+                  ? data.professionalExperience.slice(0, 1200)
+                  : undefined,
+              education: typeof data.education === 'string' ? data.education.slice(0, 200) : undefined,
+              languages: Array.isArray(data.languages)
+                ? data.languages
+                    .filter(
+                      (language: unknown): language is string =>
+                        typeof language === 'string' && LAWYER_LANGUAGES.some(option => option === language)
+                    )
+                    .slice(0, 8)
+                : [],
+              courtLevels: Array.isArray(data.courtLevels)
+                ? data.courtLevels.filter(
+                    (level: unknown): level is CourtLevel =>
+                      typeof level === 'string' && LAWYER_COURT_LEVELS.some(option => option === level)
+                  )
+                : [],
+              consultationModes: Array.isArray(data.consultationModes)
+                ? data.consultationModes.filter(
+                    (mode: unknown): mode is keyof typeof CONSULTATION_MODE_LABELS =>
+                      typeof mode === 'string' && LAWYER_CONSULTATION_MODES.some(option => option === mode)
+                  )
+                : [],
             };
 
-            const parsed = publicLawyerProfileSchema.safeParse(rawPublic);
-            if (parsed.success) {
+            const parsed = status === 'verified' ? publicLawyerProfileSchema.safeParse(rawPublic) : null;
+            if (parsed?.success) {
               setProfile({ ...parsed.data, role: 'lawyer', createdAt: data.createdAt });
             } else {
               setProfile({ ...rawPublic, role: 'lawyer', createdAt: data.createdAt });
             }
-          } else {
+          } else if (data.role === 'client') {
             // Client profile view (Sanitized: only name and join date)
             setProfile({
               id: userDoc.id,
@@ -67,9 +111,13 @@ export const PublicProfileScreen = () => {
               status: data.status,
               createdAt: data.createdAt,
             });
+          } else {
+            setProfileUnavailable(true);
           }
 
           navigation.setOptions({ title: data.displayName || 'Profile' });
+        } else {
+          setProfileUnavailable(true);
         }
       } catch (e) {
         console.warn('Could not fetch public profile:', e);
@@ -79,7 +127,7 @@ export const PublicProfileScreen = () => {
     };
 
     fetchProfile();
-  }, [userId, navigation]);
+  }, [userId, navigation, currentUser?.id]);
 
   const handleStartConsultation = async () => {
     if (!currentUser) {
@@ -134,7 +182,9 @@ export const PublicProfileScreen = () => {
     return (
       <View style={styles.centerContainer}>
         <Ionicons name="person-remove-outline" size={48} color={Colors.textSecondary} />
-        <Text style={styles.errorText}>User Profile Not Found</Text>
+        <Text style={styles.errorText}>
+          {profileUnavailable ? 'This profile is not publicly available.' : 'User Profile Not Found'}
+        </Text>
       </View>
     );
   }
@@ -161,23 +211,37 @@ export const PublicProfileScreen = () => {
 
           <Text style={styles.name}>{profile.displayName || 'Unknown User'}</Text>
           <Text style={styles.role}>
-            {isLawyer ? 'High Court & District Advocate' : 'Registered Client'}
+            {isLawyer ? 'Advocate' : 'Client'}
           </Text>
 
           <View style={styles.badgeContainer}>
-            {isVerifiedLawyer(profile) ? (
-              <View style={styles.verifiedPill}>
-                <Ionicons name="shield-checkmark" size={14} color={Colors.success} style={{ marginRight: 4 }} />
-                <Text style={styles.verifiedPillText}>Verified by Bar Council</Text>
-              </View>
-            ) : isLawyer ? (
-              <View style={[styles.verifiedPill, { backgroundColor: '#FEF3C7' }]}>
-                <Ionicons name="time-outline" size={14} color="#B45309" style={{ marginRight: 4 }} />
-                <Text style={[styles.verifiedPillText, { color: '#B45309' }]}>Verification Pending</Text>
+            {isLawyer ? (
+              <View style={[
+                styles.verifiedPill,
+                profile.status === 'verified'
+                  ? {}
+                  : profile.status === 'rejected' || profile.status === 'suspended'
+                    ? { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }
+                    : { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }
+              ]}>
+                <Ionicons
+                  name={profile.status === 'verified' ? 'shield-checkmark' : 'time-outline'}
+                  size={14}
+                  color={profile.status === 'verified' ? Colors.success : profile.status === 'rejected' || profile.status === 'suspended' ? Colors.error : '#B45309'}
+                  style={{ marginRight: 4 }}
+                />
+                <Text style={[
+                  styles.verifiedPillText,
+                  profile.status === 'verified'
+                    ? {}
+                    : { color: profile.status === 'rejected' || profile.status === 'suspended' ? Colors.error : '#B45309' }
+                ]}>
+                  {getLawyerVerificationStatusLabel(profile.status)}
+                </Text>
               </View>
             ) : (
-              <View style={[styles.verifiedPill, { backgroundColor: '#F1F5F9' }]}>
-                <Text style={[styles.verifiedPillText, { color: Colors.textSecondary }]}>Verified Client</Text>
+              <View style={[styles.verifiedPill, { backgroundColor: '#F1F5F9', borderColor: Colors.border }]}>
+                <Text style={[styles.verifiedPillText, { color: Colors.textSecondary }]}>Client</Text>
               </View>
             )}
           </View>
@@ -215,28 +279,84 @@ export const PublicProfileScreen = () => {
               </View>
 
               <View style={styles.infoRow}>
-                <Ionicons name="time-outline" size={20} color={Colors.primary} style={styles.infoIcon} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.infoLabel}>Professional Experience</Text>
-                  <Text style={styles.infoText}>
-                    {profile.experienceYears > 0 ? `${profile.experienceYears} Years Licensed Practice` : 'Junior Advocate'}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.infoRow}>
                 <Ionicons name="location-outline" size={20} color={Colors.primary} style={styles.infoIcon} />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.infoLabel}>Jurisdiction & City</Text>
+                  <Text style={styles.infoLabel}>Primary Practice City</Text>
                   <Text style={styles.infoText}>{profile.city || 'Pakistan'}</Text>
                 </View>
               </View>
+
+              {profile.bio && (
+                <View style={styles.infoRow}>
+                  <Ionicons name="person-outline" size={20} color={Colors.primary} style={styles.infoIcon} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.infoLabel}>About</Text>
+                    <Text style={styles.infoText}>{profile.bio}</Text>
+                  </View>
+                </View>
+              )}
+
+              {profile.professionalExperience && (
+                <View style={styles.infoRow}>
+                  <Ionicons name="briefcase-outline" size={20} color={Colors.primary} style={styles.infoIcon} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.infoLabel}>Professional Experience (Self-reported)</Text>
+                    <Text style={styles.infoText}>{profile.professionalExperience}</Text>
+                  </View>
+                </View>
+              )}
+
+              {profile.education && (
+                <View style={styles.infoRow}>
+                  <Ionicons name="school-outline" size={20} color={Colors.primary} style={styles.infoIcon} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.infoLabel}>Education &amp; Qualifications</Text>
+                    <Text style={styles.infoText}>{profile.education}</Text>
+                  </View>
+                </View>
+              )}
+
+              {profile.languages?.length > 0 && (
+                <View style={styles.infoRow}>
+                  <Ionicons name="language-outline" size={20} color={Colors.primary} style={styles.infoIcon} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.infoLabel}>Languages</Text>
+                    <Text style={styles.infoText}>{profile.languages.join(', ')}</Text>
+                  </View>
+                </View>
+              )}
+
+              {profile.courtLevels?.length > 0 && (
+                <View style={styles.infoRow}>
+                  <Ionicons name="business-outline" size={20} color={Colors.primary} style={styles.infoIcon} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.infoLabel}>Courts &amp; Forums</Text>
+                    <Text style={styles.infoText}>
+                      {profile.courtLevels.map((level: CourtLevel) => COURT_LEVEL_LABELS[level]).join(', ')}
+                    </Text>
+                  </View>
+                </View>
+              )}
+
+              {profile.consultationModes?.length > 0 && (
+                <View style={styles.infoRow}>
+                  <Ionicons name="videocam-outline" size={20} color={Colors.primary} style={styles.infoIcon} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.infoLabel}>Consultation Format</Text>
+                    <Text style={styles.infoText}>
+                      {profile.consultationModes
+                        .map((mode: keyof typeof CONSULTATION_MODE_LABELS) => CONSULTATION_MODE_LABELS[mode])
+                        .join(', ')}
+                    </Text>
+                  </View>
+                </View>
+              )}
 
               <View style={[styles.infoRow, { borderBottomWidth: 0 }]}>
                 <Ionicons name="ribbon-outline" size={20} color={Colors.primary} style={styles.infoIcon} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.infoLabel}>Credential Status</Text>
-                  <Text style={styles.infoText}>Licensed Advocate • Verified & Standing Active</Text>
+                  <Text style={styles.infoText}>{getLawyerVerificationStatusLabel(profile.status)}</Text>
                 </View>
               </View>
             </Card>
@@ -257,7 +377,13 @@ export const PublicProfileScreen = () => {
             <View style={styles.infoRow}>
               <Ionicons name="calendar-outline" size={20} color={Colors.textSecondary} style={styles.infoIcon} />
               <Text style={styles.infoText}>
-                Member since {profile.createdAt ? new Date(profile.createdAt).getFullYear() : '2023'}
+                {profile.createdAt
+                  ? `Member since ${
+                      typeof profile.createdAt.toDate === 'function'
+                        ? profile.createdAt.toDate().getFullYear()
+                        : new Date(profile.createdAt).getFullYear()
+                    }`
+                  : 'Haqooq client'}
               </Text>
             </View>
           </Card>
@@ -265,7 +391,7 @@ export const PublicProfileScreen = () => {
       </ScrollView>
 
       {/* Sticky Bottom Action Bar for Consultation */}
-      {isLawyer && currentUser?.id !== profile.id && (
+      {isLawyer && isVerifiedLawyer(profile) && currentUser?.id !== profile.id && (
         <View style={styles.bottomBar}>
           <Button
             title="Start Direct Consultation"

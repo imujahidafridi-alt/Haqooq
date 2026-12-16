@@ -29,10 +29,16 @@ import { Button } from '../../../components/ui/Button';
 import { Avatar } from '../../../components/ui/Avatar';
 import { Card } from '../../../components/ui/Card';
 import { KeyboardAwareScrollView, KeyboardAwareTextInput } from '../../../components/ui/KeyboardAwareScrollView';
-import { UserProfile, LawyerProfile } from '../../../types/models';
+import { CourtLevel, UserProfile, LawyerProfile } from '../../../types/models';
 import { logoutUser } from '../../auth/services/authService';
 import { 
   CANONICAL_PRACTICE_AREAS, 
+  COURT_LEVEL_LABELS,
+  CONSULTATION_MODE_LABELS,
+  LAWYER_CONSULTATION_MODES,
+  LAWYER_COURT_LEVELS,
+  LAWYER_LANGUAGES,
+  ConsultationMode,
   PracticeArea, 
   normalizeSpecialization, 
   CITIES,
@@ -45,7 +51,7 @@ import {
   contactSupportViaEmail, 
   contactSupportViaWhatsApp 
 } from '../../../constants/supportConfig';
-import { isVerifiedLawyer } from '../../../utils/userUtils';
+import { getLawyerVerificationStatusLabel, isVerifiedLawyer } from '../../../utils/userUtils';
 
 export const ProfileScreen = () => {
   const navigation = useNavigation<any>();
@@ -56,7 +62,7 @@ export const ProfileScreen = () => {
   const [isDirty, setIsDirty] = useState(false);
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [phone, setPhone] = useState(user?.phone || '');
-  const [city, setCity] = useState(user?.city || (user?.role === 'lawyer' ? (user as LawyerProfile).city || 'Lahore' : 'Lahore'));
+  const [city, setCity] = useState(user?.city || '');
   
   const updateDisplayName = (val: string) => {
     setDisplayName(val);
@@ -76,6 +82,20 @@ export const ProfileScreen = () => {
     ? (user as LawyerProfile).specialization.map(s => normalizeSpecialization(s))
     : ['Property / Real Estate Law' as PracticeArea];
   const [selectedSpecs, setSelectedSpecs] = useState<PracticeArea[]>(Array.from(new Set(initialSpecs)).slice(0, 5));
+  const [bio, setBio] = useState(user?.bio || '');
+  const [professionalExperience, setProfessionalExperience] = useState(
+    user?.role === 'lawyer' ? (user as LawyerProfile).professionalExperience || '' : ''
+  );
+  const [education, setEducation] = useState(user?.role === 'lawyer' ? (user as LawyerProfile).education || '' : '');
+  const [languages, setLanguages] = useState<string[]>(
+    user?.role === 'lawyer' ? (user as LawyerProfile).languages || [] : []
+  );
+  const [courtLevels, setCourtLevels] = useState<CourtLevel[]>(
+    user?.role === 'lawyer' ? (user as LawyerProfile).courtLevels || [] : []
+  );
+  const [consultationModes, setConsultationModes] = useState<ConsultationMode[]>(
+    user?.role === 'lawyer' ? (user as LawyerProfile).consultationModes || [] : []
+  );
 
   // Client Activity Metrics (Server-side counts)
   const [activeCasesCount, setActiveCasesCount] = useState<number | null>(null);
@@ -117,6 +137,15 @@ export const ProfileScreen = () => {
             if (freshData.role === 'lawyer' && (freshData as LawyerProfile).specialization) {
               const normalized = (freshData as LawyerProfile).specialization.map(s => normalizeSpecialization(s));
               setSelectedSpecs(Array.from(new Set(normalized)).slice(0, 5));
+            }
+            if (freshData.role === 'lawyer') {
+              const freshLawyer = freshData as LawyerProfile;
+              setBio(freshLawyer.bio || '');
+              setProfessionalExperience(freshLawyer.professionalExperience || '');
+              setEducation(freshLawyer.education || '');
+              setLanguages(freshLawyer.languages || []);
+              setCourtLevels(freshLawyer.courtLevels || []);
+              setConsultationModes(freshLawyer.consultationModes || []);
             }
           }
           setUser(freshData);
@@ -201,9 +230,30 @@ export const ProfileScreen = () => {
     }
   };
 
+  const toggleOption = <T extends string,>(
+    value: T,
+    selected: T[],
+    setSelected: React.Dispatch<React.SetStateAction<T[]>>,
+    max: number,
+    label: string
+  ) => {
+    setIsDirty(true);
+    if (selected.includes(value)) {
+      setSelected(selected.filter(item => item !== value));
+    } else if (selected.length >= max) {
+      Alert.alert('Selection Limit', `You can select up to ${max} ${label}.`);
+    } else {
+      setSelected([...selected, value]);
+    }
+  };
+
   // Save Profile (Restricted to editable contract fields)
   const handleSaveProfile = async () => {
     if (!user || !profile || saving) return;
+    if (isLawyer && !city.trim()) {
+      Alert.alert('Required', 'Select your primary practice city before saving.');
+      return;
+    }
     setSaving(true);
     setInlineNotice(null);
 
@@ -217,13 +267,25 @@ export const ProfileScreen = () => {
           phone: phone.trim() || undefined,
           city: city.trim() || undefined,
           specialization: selectedSpecs,
+          bio: bio.trim(),
+          professionalExperience: professionalExperience.trim(),
+          education: education.trim(),
+          languages,
+          courtLevels,
+          consultationModes,
         });
 
         const updatePayload = {
           displayName: validated.displayName,
           phone: validated.phone || null,
-          city: validated.city || 'Lahore',
+          city: validated.city,
           specialization: validated.specialization,
+          bio: validated.bio || '',
+          professionalExperience: validated.professionalExperience || '',
+          education: validated.education || '',
+          languages: validated.languages || [],
+          courtLevels: validated.courtLevels || [],
+          consultationModes: validated.consultationModes || [],
         };
 
         await updateDoc(userRef, updatePayload);
@@ -240,7 +302,7 @@ export const ProfileScreen = () => {
         const updatePayload = {
           displayName: validated.displayName,
           phone: validated.phone || null,
-          city: validated.city || 'Lahore',
+          city: validated.city || '',
         };
 
         await updateDoc(userRef, updatePayload);
@@ -430,13 +492,7 @@ export const ProfileScreen = () => {
                             fontWeight: '700' 
                           }]}
                         >
-                          {profile?.status === 'suspended' 
-                            ? 'Account Suspended' 
-                            : profile?.status === 'under_review' 
-                              ? 'Verification In Review' 
-                              : profile?.status === 'rejected'
-                                ? 'Verification Rejected'
-                                : 'Pending Bar Verification'}
+                          {profile?.status ? getLawyerVerificationStatusLabel(profile.status) : 'Verification pending'}
                         </Text>
                       </View>
                     )}
@@ -449,7 +505,7 @@ export const ProfileScreen = () => {
                 </View>
               </View>
 
-              {/* Verified Metrics Stat Row */}
+              {/* Professional metrics */}
               <View style={styles.statMetricsRow}>
                 <View style={styles.statMetricItem}>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -461,28 +517,6 @@ export const ProfileScreen = () => {
                   <Text style={styles.statMetricLabel}>
                     {lawyerMetrics?.ratingCount ? `${lawyerMetrics.ratingCount} Reviews` : 'No reviews yet'}
                   </Text>
-                </View>
-
-                <View style={styles.statMetricDivider} />
-
-                <View style={styles.statMetricItem}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Ionicons name="lock-closed" size={13} color={Colors.primary} style={{ marginRight: 4 }} />
-                    <Text style={styles.statMetricValue}>
-                      {lawyerMetrics?.experienceYears ? `${lawyerMetrics.experienceYears} Years` : 'Junior'}
-                    </Text>
-                  </View>
-                  <Text style={styles.statMetricLabel}>Bar Standing</Text>
-                </View>
-
-                <View style={styles.statMetricDivider} />
-
-                <View style={styles.statMetricItem}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Ionicons name="ribbon" size={14} color="#1D4ED8" style={{ marginRight: 4 }} />
-                    <Text style={[styles.statMetricValue, { color: '#1D4ED8' }]}>Active</Text>
-                  </View>
-                  <Text style={styles.statMetricLabel}>Enrollment</Text>
                 </View>
               </View>
             </View>
@@ -513,7 +547,7 @@ export const ProfileScreen = () => {
             {/* Practice & Specializations Card */}
             <Card style={styles.card}>
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>Practice Areas & Specialization</Text>
+                <Text style={styles.sectionTitle}>Professional Profile</Text>
                 <Text style={styles.specCountBadge}>{selectedSpecs.length}/5</Text>
               </View>
               <Text style={styles.sectionSub}>
@@ -545,7 +579,7 @@ export const ProfileScreen = () => {
               </View>
 
               {/* Operational City Selector */}
-              <Text style={[styles.inputLabel, { marginTop: 14 }]}>Primary Operational City</Text>
+              <Text style={[styles.inputLabel, { marginTop: 14 }]}>Primary Practice City</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }} contentContainerStyle={{ gap: 8 }}>
                 {CITIES.map(c => {
                   const isSelected = city === c;
@@ -561,6 +595,120 @@ export const ProfileScreen = () => {
                   );
                 })}
               </ScrollView>
+
+              <Text style={styles.inputLabel}>Professional Bio</Text>
+              <KeyboardAwareTextInput
+                style={[styles.textInput, styles.textArea]}
+                value={bio}
+                onChangeText={value => {
+                  setBio(value);
+                  setIsDirty(true);
+                }}
+                placeholder="Describe your legal background, approach, and the matters you handle."
+                placeholderTextColor={Colors.textSecondary}
+                multiline
+                maxLength={600}
+                textAlignVertical="top"
+              />
+              <Text style={styles.fieldHint}>{bio.length}/600 characters</Text>
+
+              <Text style={styles.inputLabel}>Professional Experience</Text>
+              <KeyboardAwareTextInput
+                style={[styles.textInput, styles.textArea]}
+                value={professionalExperience}
+                onChangeText={value => {
+                  setProfessionalExperience(value);
+                  setIsDirty(true);
+                }}
+                placeholder="Describe relevant roles, organizations, years, and legal work. Do not include private client information."
+                placeholderTextColor={Colors.textSecondary}
+                multiline
+                maxLength={1200}
+                textAlignVertical="top"
+              />
+              <Text style={styles.fieldHint}>
+                {professionalExperience.length}/1200 characters (self-reported)
+              </Text>
+
+              <Text style={styles.inputLabel}>Education &amp; Qualifications</Text>
+              <KeyboardAwareTextInput
+                style={styles.textInput}
+                value={education}
+                onChangeText={value => {
+                  setEducation(value);
+                  setIsDirty(true);
+                }}
+                placeholder="e.g. LL.B., University of Punjab"
+                placeholderTextColor={Colors.textSecondary}
+                maxLength={200}
+              />
+
+              <Text style={styles.inputLabel}>Languages</Text>
+              <View style={styles.chipsContainer}>
+                {LAWYER_LANGUAGES.map(language => {
+                  const selected = languages.includes(language);
+                  return (
+                    <TouchableOpacity
+                      key={language}
+                      style={[styles.specChip, selected && styles.specChipActive]}
+                      onPress={() => toggleOption(language, languages, setLanguages, 8, 'languages')}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: selected }}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.specChipText, selected && styles.specChipTextActive]}>
+                        {language}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <Text style={styles.inputLabel}>Courts &amp; Forums</Text>
+              <View style={styles.chipsContainer}>
+                {LAWYER_COURT_LEVELS.map(level => {
+                  const selected = courtLevels.includes(level);
+                  return (
+                    <TouchableOpacity
+                      key={level}
+                      style={[styles.specChip, selected && styles.specChipActive]}
+                      onPress={() => toggleOption(level, courtLevels, setCourtLevels, 5, 'court levels')}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: selected }}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.specChipText, selected && styles.specChipTextActive]}>
+                        {COURT_LEVEL_LABELS[level]}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <Text style={styles.inputLabel}>Consultation Format</Text>
+              <View style={styles.chipsContainer}>
+                {LAWYER_CONSULTATION_MODES.map(mode => {
+                  const selected = consultationModes.includes(mode);
+                  return (
+                    <TouchableOpacity
+                      key={mode}
+                      style={[styles.specChip, selected && styles.specChipActive]}
+                      onPress={() => toggleOption(mode, consultationModes, setConsultationModes, 2, 'consultation formats')}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: selected }}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.specChipText, selected && styles.specChipTextActive]}>
+                        {CONSULTATION_MODE_LABELS[mode]}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <Text style={styles.fieldHint}>
+                These details are provided by you. Bar Council verification confirms credentials only.
+              </Text>
 
               {/* Personal Contact Fields */}
               <Text style={styles.inputLabel}>Advocate Full Name</Text>
@@ -581,19 +729,6 @@ export const ProfileScreen = () => {
                 keyboardType="phone-pad"
                 placeholderTextColor={Colors.textSecondary}
               />
-
-              {/* Read-Only Verified Experience Banner */}
-              <View style={styles.readOnlyExperienceBox}>
-                <Ionicons name="shield-checkmark-outline" size={18} color="#1D4ED8" style={{ marginRight: 8 }} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.readOnlyExperienceTitle}>
-                    Verified Experience: {lawyerMetrics?.experienceYears || 0} Years
-                  </Text>
-                  <Text style={styles.readOnlyExperienceSub}>
-                    Standing years are permanently bound to your Bar Council enrollment certificate.
-                  </Text>
-                </View>
-              </View>
 
               <Button
                 title={saving ? "Saving Changes..." : "Save Profile Details"}
@@ -681,6 +816,9 @@ export const ProfileScreen = () => {
                 </TouchableOpacity>
 
                 <Text style={styles.clientHeroName}>{profile?.displayName || 'Registered Client'}</Text>
+                <View style={styles.clientRoleBadge}>
+                  <Text style={styles.clientRoleBadgeText}>Client Account</Text>
+                </View>
                 <Text style={styles.clientHeroEmail}>{profile?.email}</Text>
               </View>
 
@@ -711,7 +849,7 @@ export const ProfileScreen = () => {
                     <TouchableOpacity
                       key={c}
                       style={[styles.cityChip, isSelected && styles.cityChipActive]}
-                      onPress={() => updateCity(c)}
+                      onPress={() => updateCity(city === c ? '' : c)}
                       activeOpacity={0.7}
                     >
                       <Text style={[styles.cityChipText, isSelected && styles.cityChipTextActive]}>{c}</Text>
@@ -751,8 +889,8 @@ export const ProfileScreen = () => {
                   <Text style={[styles.clientStatNumber, { color: '#059669' }]}>
                     {activeCasesCount !== null ? activeCasesCount : '…'}
                   </Text>
-                  <Text style={styles.clientStatTitle}>Active Cases</Text>
-                  <Text style={styles.clientStatSub}>Lawyer engaged</Text>
+                  <Text style={styles.clientStatTitle}>In Progress</Text>
+                  <Text style={styles.clientStatSub}>Reviewing or working with counsel</Text>
                 </View>
               </View>
             </Card>
@@ -1137,12 +1275,6 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 2,
   },
-  statMetricDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: Colors.border,
-  },
-
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
@@ -1243,28 +1375,17 @@ const styles = StyleSheet.create({
     color: Colors.text,
     marginBottom: 12,
   },
-  readOnlyExperienceBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    borderRadius: 10,
-    padding: 10,
-    marginTop: 4,
-    marginBottom: 6,
+  textArea: {
+    minHeight: 112,
+    textAlignVertical: 'top',
   },
-  readOnlyExperienceTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#1D4ED8',
-  },
-  readOnlyExperienceSub: {
+  fieldHint: {
     fontSize: 11,
-    color: '#3B82F6',
-    marginTop: 1,
+    color: Colors.textSecondary,
+    lineHeight: 16,
+    marginTop: -8,
+    marginBottom: 12,
   },
-
   proBadge: {
     backgroundColor: '#FDF2F8',
     borderColor: '#F472B6',
@@ -1337,6 +1458,18 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: Colors.text,
     marginTop: 8,
+  },
+  clientRoleBadge: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginTop: 6,
+  },
+  clientRoleBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.primary,
   },
   clientHeroEmail: {
     fontSize: 13,

@@ -33,8 +33,7 @@ export const reconcileAlgoliaIndex = async () => {
     const d = doc.data();
     const rating = typeof d.rating === 'number' ? d.rating : 0;
     const ratingCount = typeof d.ratingCount === 'number' ? d.ratingCount : 0;
-    const experienceYears = typeof d.experienceYears === 'number' ? d.experienceYears : 0;
-    const discoveryScore = Number(((rating * Math.log10(ratingCount + 2)) + (experienceYears * 0.1)).toFixed(2));
+    const discoveryScore = Number((rating * Math.log10(ratingCount + 2)).toFixed(2));
     
     return {
       objectID: doc.id,
@@ -42,7 +41,6 @@ export const reconcileAlgoliaIndex = async () => {
       displayName: d.displayName || 'Advocate',
       displayNameNormalized: (d.displayName || '').toLowerCase().trim(),
       specialization: d.specialization || [],
-      experienceYears,
       city: d.city || 'Pakistan',
       cityNormalized: (d.city || 'Pakistan').toLowerCase().trim(),
       rating,

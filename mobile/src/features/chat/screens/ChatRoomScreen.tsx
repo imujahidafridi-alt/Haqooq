@@ -5,12 +5,13 @@ import {
   FlatList, 
   KeyboardAvoidingView, 
   Platform,
+  Alert,
   ActivityIndicator
 } from 'react-native';
 import { Input } from '../../../components/ui/Input';
 import { Button } from '../../../components/ui/Button';
 import { ChatBubble } from '../components/ChatBubble';
-import { listenToMessages, sendMessage, ChatMessage } from '../services/chatService';
+import { ensureChatThread, listenToMessages, sendMessage, ChatMessage } from '../services/chatService';
 import { useAuthStore } from '../../../store/authStore';
 
 import { Colors } from '../../../utils/Colors';
@@ -21,7 +22,7 @@ export const ChatRoomScreen = ({ route, navigation }: any) => {
   // Support either `chatId` or `caseId` as a fallback from CasesScreen
   const paramChatId = route?.params?.chatId;
   const paramCaseId = route?.params?.caseId;
-  const chatId = paramChatId || paramCaseId || 'mock-chat-123';
+  const chatId = paramChatId || paramCaseId;
   const chatTitle = route?.params?.chatTitle || 'Active Chat';
   
   const { user } = useAuthStore();
@@ -32,63 +33,30 @@ export const ChatRoomScreen = ({ route, navigation }: any) => {
   const [isSending, setIsSending] = useState(false);
   
   // Pagination State
-  const [hasMore, setHasMore] = useState(true);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const startAfterDocRef = useRef<any>(null);
-
+  const [hasMore, setHasMore] = useState(false);
+  const [messageLimit, setMessageLimit] = useState(50);
   const flatListRef = useRef<FlatList>(null);
 
   useEffect(() => {
-    // Dynamically set navigation header
     navigation.setOptions({ title: chatTitle });
-
-    // Initial Load - Fetch first batch
-    const unsubscribe = listenToMessages(
-      chatId, 
-      (msgs, fromCache, lastVisible) => {
+    if (!user || !chatId) { setIsLoading(false); return; }
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    ensureChatThread(chatId, user.id).then(() => {
+      if (!active) return;
+      unsubscribe = listenToMessages(chatId, msgs => {
         setMessages(msgs);
-        
-        // Save the cursor position for pagination
-        startAfterDocRef.current = lastVisible;
-        
-        // If we got fewer than 50 messages, there are no more to load
-        if (msgs.length < 50) setHasMore(false);
-
-        if (!fromCache || msgs.length > 0) {
-          setIsLoading(false);
-        }
-      },
-      50, // Initial limit
-      null
-    );
-
-    // Cleanup memory when component unmounts
-    return () => unsubscribe();
-  }, [chatId]);
-
-  const loadMoreMessages = () => {
-    // Note: since flatlist is inverted normally for chats, you might need to handle 'inverted' flatlist logically
-    if (!hasMore || isLoadingMore || messages.length === 0 || !startAfterDocRef.current) return;
-    
-    setIsLoadingMore(true);
-    
-    // Attach listener for the older chunk and merge it to the front of our array
-    listenToMessages(
-      chatId, 
-      (olderMsgs, fromCache, lastVisible) => {
-        if (olderMsgs.length > 0) {
-          setMessages(prev => [...olderMsgs, ...prev]);
-          startAfterDocRef.current = lastVisible;
-          if (olderMsgs.length < 50) setHasMore(false);
-        } else {
-          setHasMore(false);
-        }
-        setIsLoadingMore(false);
-      },
-      50,
-      startAfterDocRef.current
-    );
-  };
+        setHasMore(msgs.length === messageLimit);
+        setIsLoading(false);
+      }, messageLimit);
+    }).catch(() => {
+      if (active) {
+        setIsLoading(false);
+        Alert.alert('Conversation unavailable', 'Check your connection and reopen this chat.');
+      }
+    });
+    return () => { active = false; unsubscribe?.(); };
+  }, [chatId, chatTitle, user?.id, messageLimit, navigation]);
 
   const handleSend = async () => {
     if (!newMessage.trim() || !user) return;
@@ -98,7 +66,7 @@ export const ChatRoomScreen = ({ route, navigation }: any) => {
       await sendMessage(chatId, user.id, newMessage.trim());
       setNewMessage('');
     } catch (e) {
-      console.warn("Message dropped.");
+      Alert.alert('Message could not be sent', 'Your draft is still here. Check your connection and try again.');
     } finally {
       setIsSending(false);
     }
@@ -135,9 +103,7 @@ export const ChatRoomScreen = ({ route, navigation }: any) => {
           renderItem={renderItem}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
-          onEndReached={loadMoreMessages}
-          onEndReachedThreshold={0.5} // Trigger earlier while user scrolls up
-          ListHeaderComponent={isLoadingMore ? <ActivityIndicator size="small" color={Colors.primary} /> : null}
+          ListHeaderComponent={hasMore ? <Button title="Load earlier messages" onPress={() => setMessageLimit(n => n + 50)} /> : null}
         />
       )}
 

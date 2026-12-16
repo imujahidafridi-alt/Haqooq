@@ -42,13 +42,13 @@ export const ProposalSubmitModal: React.FC<Props> = ({
     }
 
     const amount = parseFloat(bidAmount.replace(/,/g, ''));
-    if (isNaN(amount) || amount <= 0) {
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000) {
       addToast('Please enter a valid fee in PKR.', 'error');
       return;
     }
 
-    if (!message.trim() || message.trim().length < 15) {
-      addToast('Please write a short message (at least 15 characters).', 'error');
+    if (!message.trim() || message.trim().length < 15 || message.trim().length > 2000) {
+      addToast('Please write a short message (15 to 2,000 characters).', 'error');
       return;
     }
 

@@ -1,4 +1,4 @@
-import { doc, collection, writeBatch } from 'firebase/firestore';
+import { doc, writeBatch } from 'firebase/firestore';
 import { db } from '../../../services/firebaseConfig';
 import { Review } from '../../../types/models';
 
@@ -17,14 +17,14 @@ export const submitLawyerRating = async (
   rating: number,
   reviewText: string
 ): Promise<void> => {
-  if (rating < 1 || rating > 5) {
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     throw new Error('Rating must be between 1 and 5 stars.');
   }
 
   const batch = writeBatch(db);
 
   // 1. Create review document conforming to firestore.rules
-  const reviewRef = doc(collection(db, 'reviews'));
+  const reviewRef = doc(db, 'reviews', caseId);
   const newReview: Omit<Review, 'id'> = {
     caseId,
     lawyerId,

@@ -1,296 +1,174 @@
-import React, { useState } from 'react';
-import { View, StyleSheet, Text, Alert, Platform, SafeAreaView, TouchableOpacity, ScrollView } from 'react-native';
+﻿import React, { useEffect, useState } from 'react';
+import { Alert, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { doc, updateDoc } from 'firebase/firestore';
-import { Ionicons } from '@expo/vector-icons';
-import { storage, db } from '../../../services/firebaseConfig';
-import { Button } from '../../../components/ui/Button';
-import { Card } from '../../../components/ui/Card';
+import { deleteDoc, doc, getDoc, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
+import { deleteObject, ref, uploadBytes } from 'firebase/storage';
+import { db, storage } from '../../../services/firebaseConfig';
 import { useAuthStore } from '../../../store/authStore';
 import { logoutUser } from '../../auth/services/authService';
-import { Colors } from '../../../utils/Colors';
-import { 
-  SUPPORT_CONFIG, 
-  contactSupportViaPhone, 
-  contactSupportViaEmail, 
-  contactSupportViaWhatsApp 
-} from '../../../constants/supportConfig';
+import { BAR_COUNCILS } from '../../../constants/barCouncils';
+import { Button } from '../../../components/ui/Button';
 
 export const PendingApprovalScreen = () => {
   const { user, logout } = useAuthStore();
-  const [isUploading, setIsUploading] = useState(false);
-  const [hasUploaded, setHasUploaded] = useState(false);
+  const [application, setApplication] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [fullName, setFullName] = useState(user?.displayName || '');
+  const [barCouncil, setBarCouncil] = useState(user?.barCouncil || '');
+  const [licenseNumber, setLicenseNumber] = useState(user?.licenseNumber || '');
+  const [courtLevel, setCourtLevel] = useState('');
+  const [enrollmentDate, setEnrollmentDate] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
+  const [relativeName, setRelativeName] = useState('');
+  const [file, setFile] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
+  const [declared, setDeclared] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  const isSuspended = user?.status === 'suspended';
-  const isRejected = user?.status === 'rejected';
-  const isUnderReview = user?.status === 'under_review' || (user?.credentialUrl && !isRejected && !isSuspended) || hasUploaded;
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    getDoc(doc(db, 'registration_intents', user.id)).then(snapshot => {
+      if (!active || !snapshot.exists()) return;
+      const data = snapshot.data();
+      setBarCouncil(current => current || data.barCouncil || '');
+      setLicenseNumber(current => current || data.licenseNumber || '');
+    }).catch(() => {});
+    const stop = onSnapshot(doc(db, 'lawyer_verifications', user.id), snapshot => {
+      const data = snapshot.exists() ? snapshot.data() : null;
+      setApplication(data);
+      if (data) {
+        setFullName(data.fullName || ''); setBarCouncil(data.barCouncil || '');
+        setLicenseNumber(data.licenseNumber || ''); setCourtLevel(data.courtLevel || '');
+        setEnrollmentDate(data.enrollmentDate || ''); setExpiryDate(data.expiryDate || '');
+        setRelativeName(data.relativeName || '');
+      }
+      setLoading(false);
+    }, () => { setLoading(false); Alert.alert('Unable to load application', 'Check your connection and reopen this screen.'); });
+    return () => { active = false; stop(); };
+  }, [user?.id]);
 
-  const handleUploadCredential = async () => {
+  const chooseFile = async () => {
+    const result = await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'image/*'], copyToCacheDirectory: true });
+    if (result.canceled) return;
+    const selected = result.assets[0];
+    if (selected.size != null && selected.size >= 10 * 1024 * 1024) {
+      Alert.alert('File too large', 'Choose a PDF or image under 10 MB.'); return;
+    }
+    setFile(selected);
+  };
+
+  const saveDraft = async () => {
+    if (!user || saving) return;
     try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ['application/pdf', 'image/*'],
-        copyToCacheDirectory: true,
+      setSaving(true);
+      await setDoc(doc(db, 'lawyer_verifications', user.id), {
+        fullName: fullName.trim(), barCouncil, licenseNumber: licenseNumber.trim(), courtLevel,
+        enrollmentDate, expiryDate, relativeName: relativeName.trim(), status: 'draft'
+      }, { merge: true });
+      Alert.alert('Draft saved', 'Upload the document when you submit your application.');
+    } catch (error: any) { Alert.alert('Unable to save draft', error.message || 'Please try again.'); }
+    finally { setSaving(false); }
+  };
+
+  const submit = async () => {
+    if (!user || saving) return;
+    if (!fullName.trim() || !barCouncil || !licenseNumber.trim() || !courtLevel || !declared) {
+      Alert.alert('Complete your application', 'Enter the required details and accept the declaration.'); return;
+    }
+    const validDate = (value: string) => !value || (/^\\d{4}-\\d{2}-\\d{2}$/.test(value) && new Date(value).toISOString().slice(0, 10) === value);
+    try {
+      if (!validDate(enrollmentDate) || !validDate(expiryDate) || (enrollmentDate && expiryDate && expiryDate < enrollmentDate)) {
+        Alert.alert('Check dates', 'Enter valid dates as YYYY-MM-DD. Expiry must be after enrollment.'); return;
+      }
+    } catch { Alert.alert('Check dates', 'Enter valid dates as YYYY-MM-DD.'); return; }
+    if (!file && !application?.documentPath) { Alert.alert('License required', 'Choose your license document.'); return; }
+    let uploadedPath: string | null = null;
+    try {
+      setSaving(true);
+      let documentPath = application?.documentPath || '';
+      if (file) {
+        const mime = file.mimeType || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : '');
+        if (mime !== 'application/pdf' && !mime.startsWith('image/')) throw new Error('Choose a PDF or image.');
+        const blob = await (await fetch(file.uri)).blob();
+        if (blob.size >= 10 * 1024 * 1024) throw new Error('Choose a file under 10 MB.');
+        documentPath = `credentials/${user.id}/${Date.now()}_${Math.random().toString(36).slice(2)}`;
+        await uploadBytes(ref(storage, documentPath), blob, { contentType: mime });
+        uploadedPath = documentPath;
+      }
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'lawyer_verifications', user.id), {
+        fullName: fullName.trim(), barCouncil, licenseNumber: licenseNumber.trim(), courtLevel,
+        enrollmentDate, expiryDate, relativeName: relativeName.trim(), documentPath,
+        declaration: true, status: 'submitted', submittedAt: Date.now()
       });
-
-      if (result.canceled || !result.assets || result.assets.length === 0) return;
-      if (!user) return;
-
-      setIsUploading(true);
-      const asset = result.assets[0];
-      const fileUri = asset.uri;
-      const mimeType = asset.mimeType || 'application/pdf';
-      const extension = mimeType.includes('pdf') ? 'pdf' : 'jpg';
-      
-      // Convert URI to Blob
-      const response = await fetch(fileUri);
-      const blob = await response.blob();
-      
-      // Upload to Firebase Storage conforming to storage.rules: /credentials/{userId}/{filename}
-      const storageRef = ref(storage, `credentials/${user.id}/${Date.now()}_credential.${extension}`);
-      await uploadBytes(storageRef, blob, { contentType: mimeType });
-      const downloadURL = await getDownloadURL(storageRef);
-
-      // Update User Document with credentialUrl (status remains pending/under_review for admin verification)
-      const userRef = doc(db, 'users', user.id);
-      await updateDoc(userRef, {
-        credentialUrl: downloadURL
-      });
-
-      setIsUploading(false);
-      setHasUploaded(true);
-      Alert.alert(
-        'Credentials Submitted',
-        'Your credentials have been securely uploaded and are now under review by our legal compliance team.'
-      );
+      batch.update(doc(db, 'users', user.id), { status: 'under_review', updatedAt: Date.now() });
+      await batch.commit();
+      uploadedPath = null;
+      void deleteDoc(doc(db, 'registration_intents', user.id)).catch(() => {});
+      setFile(null);
+      Alert.alert('Application submitted', 'Your license is now under review.');
     } catch (error: any) {
-      console.error('Credential upload error:', error);
-      setIsUploading(false);
-      Alert.alert('Upload Error', error?.message || 'Failed to upload document.');
+      if (uploadedPath) void deleteObject(ref(storage, uploadedPath)).catch(() => {});
+      Alert.alert('Unable to submit', error.message || 'Please try again.');
     }
+    finally { setSaving(false); }
   };
 
-  const handleLogout = async () => {
-    try {
-      await logoutUser();
-    } catch (e) {
-      console.warn('Logout error:', e);
-    }
-    logout();
-  };
-
-  return (
-    <SafeAreaView style={styles.container}>
-      <Card style={styles.card}>
-        <Text style={styles.title}>Welcome, {user?.displayName || (user?.role === 'lawyer' ? 'Counselor' : 'Member')}!</Text>
-
-        {isSuspended ? (
-          <>
-            <View style={[styles.statusBox, { backgroundColor: '#FEF2F2', borderColor: Colors.error }]}>
-              <Text style={[styles.statusText, { color: Colors.error }]}>
-                Status: <Text style={{ fontWeight: 'bold' }}>ACCOUNT SUSPENDED</Text>
-              </Text>
-            </View>
-            <Text style={styles.subtitle}>
-              Your account has been temporarily suspended by administrative review. If you believe this is an error, please contact Haqooq support.
-            </Text>
-          </>
-        ) : isRejected ? (
-          <>
-            <View style={[styles.statusBox, { backgroundColor: '#FEF2F2', borderColor: Colors.error }]}>
-              <Text style={[styles.statusText, { color: Colors.error }]}>
-                Status: <Text style={{ fontWeight: 'bold' }}>APPLICATION REJECTED</Text>
-              </Text>
-            </View>
-            <Text style={styles.subtitle}>
-              Your submitted credentials could not be verified. Please re-upload a clear copy of your Bar Council License or valid High Court Certificate.
-            </Text>
-            <Button 
-              title="Upload New Credentials (PDF/Image)" 
-              onPress={handleUploadCredential}
-              isLoading={isUploading}
-              style={{ width: '100%', marginTop: 12 }}
-            />
-          </>
-        ) : isUnderReview ? (
-          <>
-            <View style={[styles.statusBox, { backgroundColor: '#F0FDF4', borderColor: Colors.success }]}>
-              <Text style={[styles.statusText, { color: Colors.success }]}>
-                Status: <Text style={{ fontWeight: 'bold' }}>UNDER COMPLIANCE REVIEW</Text>
-              </Text>
-            </View>
-            <Text style={styles.successText}>
-              ✅ Your verification documents have been received and are being audited by Haqooq Legal Compliance.
-            </Text>
-            <Text style={styles.subtitle}>
-              Once approved, your marketplace access will unlock automatically. No further action is required.
-            </Text>
-            <Button 
-              title="Update Credentials" 
-              variant="outline"
-              onPress={handleUploadCredential}
-              isLoading={isUploading}
-              style={{ width: '100%', marginTop: 12 }}
-            />
-          </>
-        ) : (
-          <>
-            <View style={styles.statusBox}>
-              <Text style={styles.statusText}>
-                Status: <Text style={styles.pendingTag}>WAITING FOR CREDENTIALS</Text>
-              </Text>
-            </View>
-            <Text style={styles.subtitle}>
-              To bid on cases and interact with clients on Haqooq, Pakistan law requires verification of your Bar Council license.
-            </Text>
-            <Button 
-              title="Upload Bar License / CNIC (PDF/Image)" 
-              onPress={handleUploadCredential}
-              isLoading={isUploading}
-              style={{ width: '100%', marginTop: 12 }}
-            />
-          </>
-        )}
-
-        {/* Support & Verification Helpline */}
-        <View style={styles.supportBox}>
-          <Text style={styles.supportTitle}>Need Help or Expedited Approval?</Text>
-          <Text style={styles.supportDesc}>
-            Contact Haqooq Legal Operations for assistance:
-          </Text>
-
-          <View style={styles.supportActionsRow}>
-            <TouchableOpacity style={styles.supportBtn} activeOpacity={0.7} onPress={contactSupportViaPhone}>
-              <Ionicons name="call" size={14} color={Colors.primary} />
-              <Text style={styles.supportBtnText}>{SUPPORT_CONFIG.phoneNumber}</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.supportBtn} activeOpacity={0.7} onPress={() => contactSupportViaEmail()}>
-              <Ionicons name="mail" size={14} color={Colors.primary} />
-              <Text style={styles.supportBtnText}>Email Desk</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={[styles.supportBtn, { backgroundColor: '#DCFCE7', borderColor: '#86EFAC' }]} activeOpacity={0.7} onPress={() => contactSupportViaWhatsApp()}>
-              <Ionicons name="logo-whatsapp" size={14} color="#15803D" />
-              <Text style={[styles.supportBtnText, { color: '#15803D' }]}>WhatsApp</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <Button 
-          title="Sign Out" 
-          variant="outline" 
-          onPress={handleLogout}
-          style={{ marginTop: 16, width: '100%' }}
-        />
-      </Card>
-    </SafeAreaView>
+  const select = (title: string, value: string, options: readonly { label: string; value: string }[], onSelect: (v: string) => void) => (
+    <View><Text style={styles.label}>{title}</Text>
+      {options.map(option => <TouchableOpacity key={option.value} style={styles.option} accessibilityRole="radio"
+        accessibilityState={{ selected: value === option.value }} onPress={() => onSelect(option.value)}>
+        <Text style={styles.optionText}>{value === option.value ? '◉' : '○'} {option.label}</Text>
+      </TouchableOpacity>)}</View>
   );
+  const field = (label: string, value: string, onChangeText: (s: string) => void, placeholder?: string) => (
+    <View><Text style={styles.label}>{label}</Text><TextInput style={styles.input} accessibilityLabel={label} value={value} onChangeText={onChangeText} placeholder={placeholder} editable={!saving} /></View>
+  );
+
+  if (!user) return null;
+  return <SafeAreaView style={styles.screen}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <Text style={styles.eyebrow}>Lawyer verification</Text>
+    <Text style={styles.title}>License verification application</Text>
+    <Text style={styles.description}>Submit your details and license for a manual review. Marketplace access begins after approval.</Text>
+    {loading ? <Text>Loading your application…</Text> : user.status === 'suspended' ?
+      <Text style={styles.notice}>Your account is suspended. Contact support for assistance.</Text> :
+      user.status === 'under_review' ? <Text style={styles.notice}>Your application is under review. We will update your account after the review.</Text> : <>
+        {(user.status === 'rejected' || user.status === 'more_info') && <Text style={styles.notice}>
+          {user.status === 'more_info' ? 'More information required. ' : 'Application rejected. '}
+          {application?.reviewReason || user.rejectionReason || 'Please check your details and resubmit.'}
+        </Text>}
+        <Text style={styles.heading}>Lawyer and license details</Text>
+        {field('Full name as shown on license *', fullName, setFullName)}
+        {select('Bar Council *', barCouncil, BAR_COUNCILS.map(c => ({ label: c, value: c })), setBarCouncil)}
+        {field('Enrollment or license number *', licenseNumber, setLicenseNumber)}
+        {select('Court enrollment level *', courtLevel, [{ label: 'Lower court', value: 'lower_court' }, { label: 'High Court', value: 'high_court' }, { label: 'Supreme Court', value: 'supreme_court' }], setCourtLevel)}
+        {field('Enrollment date (optional)', enrollmentDate, setEnrollmentDate, 'YYYY-MM-DD')}
+        {field('License expiry date (optional)', expiryDate, setExpiryDate, 'YYYY-MM-DD')}
+        {field('Father’s or husband’s name (optional)', relativeName, setRelativeName)}
+        <Text style={styles.heading}>License document</Text>
+        <Text style={styles.description}>PDF or image under 10 MB.</Text>
+        <Button title={file ? file.name : application?.documentPath ? 'Replace submitted document' : 'Choose license document'} variant="outline" onPress={chooseFile} disabled={saving} />
+        <TouchableOpacity style={styles.option} accessibilityRole="checkbox" accessibilityState={{ checked: declared }} onPress={() => setDeclared(!declared)}>
+          <Text style={styles.optionText}>{declared ? '☑' : '☐'} I confirm these details and the license belong to me and are accurate. Haqooq may contact the relevant Bar Council.</Text>
+        </TouchableOpacity>
+        <Button title="Submit for review" onPress={submit} isLoading={saving} />
+        <Button title="Save draft" variant="outline" onPress={saveDraft} disabled={saving} />
+      </>}
+    <Button title="Sign out" variant="outline" onPress={async () => { await logoutUser(); logout(); }} />
+  </ScrollView></SafeAreaView>;
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1, 
-    justifyContent: 'center', 
-    padding: 20, 
-    backgroundColor: Colors.background
-  },
-  card: {
-    padding: 24,
-    alignItems: 'center',
-    backgroundColor: Colors.surface,
-    borderColor: Colors.border,
-    borderWidth: 1,
-    shadowColor: Colors.text,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  title: {
-    fontSize: 22, 
-    fontWeight: 'bold', 
-    marginBottom: 12, 
-    textAlign: 'center',
-    color: Colors.primary
-  },
-  subtitle: {
-    fontSize: 16,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: 20,
-    lineHeight: 22,
-  },
-  statusBox: {
-    backgroundColor: '#FFFBEA', // Keep subtle warning background
-    padding: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: Colors.warning,
-    marginBottom: 24,
-    width: '100%',
-    alignItems: 'center'
-  },
-  statusText: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: Colors.text
-  },
-  pendingTag: {
-    color: Colors.warning,
-    fontWeight: 'bold'
-  },
-  successText: {
-    color: Colors.success,
-    textAlign: 'center',
-    marginVertical: 10,
-    lineHeight: 20,
-    fontWeight: '500'
-  },
-  supportBox: {
-    marginTop: 20,
-    padding: 14,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    width: '100%',
-    alignItems: 'center',
-  },
-  supportTitle: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    color: Colors.text,
-    marginBottom: 4,
-  },
-  supportDesc: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: 10,
-    lineHeight: 16,
-  },
-  supportActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    width: '100%',
-  },
-  supportBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#EFF6FF',
-    borderColor: '#BFDBFE',
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 8,
-    gap: 5,
-  },
-  supportBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.primary,
-  },
+  screen: { flex: 1, backgroundColor: '#F8FAFC' },
+  content: { padding: 24, gap: 14 },
+  eyebrow: { fontSize: 14, fontWeight: '700', color: '#1A365D' },
+  title: { fontSize: 25, fontWeight: '700', color: '#0F172A' },
+  description: { fontSize: 14, color: '#475569', lineHeight: 21 },
+  notice: { backgroundColor: '#EFF6FF', color: '#1E3A8A', padding: 16, borderRadius: 12 },
+  heading: { fontSize: 18, fontWeight: '700', color: '#0F172A', marginTop: 10 },
+  label: { fontSize: 14, fontWeight: '600', color: '#334155', marginBottom: 6 },
+  input: { minHeight: 50, backgroundColor: '#fff', borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, paddingHorizontal: 12, color: '#0F172A' },
+  option: { paddingVertical: 10, minHeight: 42 },
+  optionText: { fontSize: 14, color: '#334155', lineHeight: 21 },
 });
+

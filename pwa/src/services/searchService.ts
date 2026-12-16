@@ -8,7 +8,7 @@ export interface SearchFilters {
   category?: string;
   specialization?: string;
   city?: string;
-  sortBy?: 'recommended' | 'rating' | 'experience';
+  sortBy?: 'recommended' | 'rating';
   page?: number;
   pageSize?: number;
 }
@@ -31,26 +31,20 @@ export interface SearchResultPage {
 
 export const calculateDiscoveryScore = (
   rating: number = 0,
-  ratingCount: number = 0,
-  experienceYears: number = 0
+  ratingCount: number = 0
 ): number => {
-  return Number(((rating * Math.log10(ratingCount + 2)) + (experienceYears * 0.1)).toFixed(2));
+  return Number((rating * Math.log10(ratingCount + 2)).toFixed(2));
 };
 
 const compareAdvocates = (
   a: PublicLawyerProfile, 
   b: PublicLawyerProfile, 
-  sortBy: 'recommended' | 'rating' | 'experience'
+  sortBy: 'recommended' | 'rating'
 ): number => {
-  if (sortBy === 'rating') {
-    if (b.rating !== a.rating) return b.rating - a.rating;
-    if (b.ratingCount !== a.ratingCount) return b.ratingCount - a.ratingCount;
-    if (b.experienceYears !== a.experienceYears) return b.experienceYears - a.experienceYears;
-    return a.id.localeCompare(b.id);
+  if (sortBy === 'recommended' && Boolean(a.isPremium) !== Boolean(b.isPremium)) {
+    return a.isPremium ? -1 : 1;
   }
-
-  if (sortBy === 'experience') {
-    if (b.experienceYears !== a.experienceYears) return b.experienceYears - a.experienceYears;
+  if (sortBy === 'rating') {
     if (b.rating !== a.rating) return b.rating - a.rating;
     if (b.ratingCount !== a.ratingCount) return b.ratingCount - a.ratingCount;
     return a.id.localeCompare(b.id);
@@ -60,7 +54,6 @@ const compareAdvocates = (
   if (b.discoveryScore !== a.discoveryScore) return b.discoveryScore - a.discoveryScore;
   if (b.rating !== a.rating) return b.rating - a.rating;
   if (b.ratingCount !== a.ratingCount) return b.ratingCount - a.ratingCount;
-  if (b.experienceYears !== a.experienceYears) return b.experienceYears - a.experienceYears;
   return a.id.localeCompare(b.id);
 };
 
@@ -88,12 +81,11 @@ export const searchAdvocatesPaginated = async (
   snapshot.forEach((document) => {
     const data = document.data();
     const rawSpecializations = Array.isArray(data.specialization) ? data.specialization : [];
-    const experienceYears = typeof data.experienceYears === 'number' ? data.experienceYears : 0;
     const rating = typeof data.rating === 'number' ? data.rating : 0;
     const ratingCount = typeof data.ratingCount === 'number' ? data.ratingCount : 0;
     const isPremium = Boolean(data.isPremium);
 
-    const calculatedScore = calculateDiscoveryScore(rating, ratingCount, experienceYears);
+    const calculatedScore = calculateDiscoveryScore(rating, ratingCount);
 
     // Sanitized Public Projection (Zero PII)
     const profile: PublicLawyerProfile = {
@@ -102,7 +94,6 @@ export const searchAdvocatesPaginated = async (
       photoURL: data.photoURL || null,
       city: data.city || 'Pakistan',
       specialization: rawSpecializations,
-      experienceYears,
       rating,
       ratingCount,
       isPremium,

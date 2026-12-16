@@ -266,7 +266,7 @@ export const ProServicesView: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700">
                   <CheckCircle size={16} className="text-emerald-500 shrink-0" />
-                  <span>Verified Advocate Badge</span>
+                  <span>Premium Advocate Badge</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700">
                   <CheckCircle size={16} className="text-emerald-500 shrink-0" />

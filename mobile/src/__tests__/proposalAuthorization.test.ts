@@ -287,9 +287,9 @@ describe('Zero-Trust Proposal Authorization & Auth Invariants', () => {
         expect.objectContaining({ path: 'users/user_orphan_123' }),
         expect.objectContaining({ role: 'lawyer', city: 'Islamabad' })
       );
-      expect(mockDeleteDoc).toHaveBeenCalledWith(
-        expect.objectContaining({ path: 'registration_intents/user_orphan_123' })
-      );
+      // The lawyer's private registration intent supplies license details to the
+      // verification form and is removed after the application is submitted.
+      expect(mockDeleteDoc).not.toHaveBeenCalled();
     });
 
     it('Invariant 11: Expired registration intent -> Rejects with auth/registration-incomplete and NEVER silently converts role', async () => {

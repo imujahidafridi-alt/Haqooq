@@ -49,11 +49,16 @@ export const App: React.FC = () => {
       setLoading(false);
     }, 2000);
 
+    let stopProfile: (() => void) | undefined;
     const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
+      stopProfile?.();
+      stopProfile = undefined;
+      setUser(null);
+      setActiveChatContext(null);
       if (firebaseUser) {
         // Real-time listener for user profile in Firestore
         const userDocRef = doc(db, 'users', firebaseUser.uid);
-        const unsubscribeProfile = onSnapshot(
+        stopProfile = onSnapshot(
           userDocRef,
           (docSnap) => {
             clearTimeout(safetyTimer);
@@ -61,17 +66,7 @@ export const App: React.FC = () => {
               const profileData = { id: docSnap.id, ...docSnap.data() } as UserProfile | LawyerProfile;
               setUser(profileData);
             } else {
-              // Minimal fallback
-              setUser({
-                id: firebaseUser.uid,
-                email: firebaseUser.email || '',
-                displayName: firebaseUser.displayName || 'User',
-                photoURL: firebaseUser.photoURL || null,
-                role: 'client',
-                status: 'pending',
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-              });
+              setUser(null);
             }
             setLoading(false);
           },
@@ -82,10 +77,7 @@ export const App: React.FC = () => {
           }
         );
 
-        return () => {
-          clearTimeout(safetyTimer);
-          unsubscribeProfile();
-        };
+
       } else {
         clearTimeout(safetyTimer);
         setUser(null);
@@ -95,6 +87,7 @@ export const App: React.FC = () => {
 
     return () => {
       clearTimeout(safetyTimer);
+      stopProfile?.();
       unsubscribeAuth();
     };
   }, [setUser, setLoading]);
@@ -215,7 +208,7 @@ export const App: React.FC = () => {
   }
 
   // Lawyer Gate: If lawyer is not verified yet or suspended, show compliance gate
-  if (user.role === 'lawyer' && user.status !== 'verified') {
+  if (user.status === 'suspended' || (user.role === 'lawyer' && user.status !== 'verified')) {
     return (
       <>
         <PendingApprovalView />

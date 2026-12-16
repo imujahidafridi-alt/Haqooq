@@ -144,8 +144,6 @@ export const ProposalsModal: React.FC<Props> = ({
                           <Star size={12} fill="#D97706" />
                           {item.lawyer?.rating ? item.lawyer.rating.toFixed(1) : 'New'}
                         </span>
-                        <span>•</span>
-                        <span>{item.lawyer?.experienceYears || 0} yrs practice</span>
                       </div>
                     </div>
                   </div>

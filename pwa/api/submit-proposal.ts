@@ -66,7 +66,7 @@ export default async function handler(req: any, res: any) {
     const message = typeof body.message === 'string' ? body.message.trim() : '';
 
     if (
-      !caseId ||
+      !caseId || caseId.includes('/') ||
       caseId.length > 300 ||
       !Number.isFinite(bidAmount) ||
       bidAmount <= 0 ||

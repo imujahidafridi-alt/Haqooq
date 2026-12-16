@@ -57,3 +57,41 @@ export const CITIES = [
 ] as const;
 
 export type CityName = typeof CITIES[number];
+
+export const LAWYER_LANGUAGES = [
+  'English',
+  'Urdu',
+  'Punjabi',
+  'Pashto',
+  'Sindhi',
+  'Balochi',
+  'Saraiki',
+  'Hindko',
+  'Kashmiri',
+  'Arabic',
+] as const;
+
+export const LAWYER_COURT_LEVELS = [
+  'district',
+  'high_court',
+  'supreme_court',
+  'tribunal',
+  'other',
+] as const;
+
+export const LAWYER_CONSULTATION_MODES = ['online', 'in_person'] as const;
+
+export type ConsultationMode = typeof LAWYER_CONSULTATION_MODES[number];
+
+export const COURT_LEVEL_LABELS: Record<typeof LAWYER_COURT_LEVELS[number], string> = {
+  district: 'District Courts',
+  high_court: 'High Courts',
+  supreme_court: 'Supreme Court',
+  tribunal: 'Tribunals',
+  other: 'Other forums',
+};
+
+export const CONSULTATION_MODE_LABELS: Record<ConsultationMode, string> = {
+  online: 'Online',
+  in_person: 'In person',
+};

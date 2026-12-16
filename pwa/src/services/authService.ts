@@ -2,7 +2,8 @@ import {
   createUserWithEmailAndPassword, 
   signInWithEmailAndPassword, 
   signOut, 
-  GoogleAuthProvider, 
+  GoogleAuthProvider,
+  getAdditionalUserInfo, 
   signInWithPopup,
   sendPasswordResetEmail,
   updateProfile,
@@ -43,6 +44,10 @@ export interface RegistrationIntent {
   displayName: string;
   city?: string;
   specialization?: string[];
+  phone?: string;
+  whatsapp?: string;
+  barCouncil?: string;
+  licenseNumber?: string;
   createdAt: number;
   expiresAt: number;
 }
@@ -94,7 +99,10 @@ export const recoverOrphanProfile = async (
     status: recoveredRole === 'lawyer' ? 'pending' : 'verified',
     credits: recoveredRole === 'lawyer' ? 10 : 0,
     isPremium: false,
-    createdAt: now
+    createdAt: now,
+    ...(intent.phone ? { phone: intent.phone } : {}),
+    ...(intent.whatsapp ? { whatsapp: intent.whatsapp } : {}),
+
   };
 
   if (intent.city) {
@@ -105,13 +113,12 @@ export const recoverOrphanProfile = async (
     recoveredProfile.city = intent.city || 'Pakistan';
     const specs = Array.isArray(intent.specialization) ? intent.specialization : [];
     recoveredProfile.specialization = specs.map(s => normalizeSpecialization(s)).slice(0, 5);
-    recoveredProfile.experienceYears = 0;
     recoveredProfile.rating = 0;
     recoveredProfile.ratingCount = 0;
   }
 
   await setDoc(userDocRef, recoveredProfile);
-  safeDeleteDoc(intentDocRef);
+  if (recoveredRole !== 'lawyer') safeDeleteDoc(intentDocRef);
 
   return recoveredProfile as UserProfile;
 };
@@ -122,7 +129,8 @@ export const registerUser = async (
   role: UserRole,
   displayName: string,
   city?: string,
-  specialization?: string[]
+  specialization?: string[],
+  details?: { phone: string; whatsapp: string; barCouncil?: string; licenseNumber?: string }
 ): Promise<UserProfile> => {
   const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
   const user = result.user;
@@ -142,6 +150,7 @@ export const registerUser = async (
       createdAt: now,
       expiresAt: now + 1800000,
     };
+    if (details) Object.assign(intentData, details);
     if (city) intentData.city = city;
     if (specialization && specialization.length > 0) intentData.specialization = specialization;
     await setDoc(intentRef, intentData);
@@ -150,6 +159,7 @@ export const registerUser = async (
   const newUserProfile: any = {
     id: user.uid,
     role,
+    ...(details ? { phone: details.phone, whatsapp: details.whatsapp } : {}),
     email: user.email,
     displayName: displayName.trim(),
     photoURL: null,
@@ -164,14 +174,13 @@ export const registerUser = async (
     newUserProfile.city = city || 'Pakistan';
     const rawSpecs = specialization || [];
     newUserProfile.specialization = rawSpecs.map(s => normalizeSpecialization(s)).slice(0, 5);
-    newUserProfile.experienceYears = 0;
     newUserProfile.rating = 0;
     newUserProfile.ratingCount = 0;
   }
 
   try {
     await timeoutPromise(10000, setDoc(doc(db, 'users', user.uid), newUserProfile), 'Profile creation timed out');
-    safeDeleteDoc(intentRef);
+    if (role !== 'lawyer') safeDeleteDoc(intentRef);
   } catch (e: any) {
     console.error("Profile creation failed, leaving intent for recovery:", e);
     throw new Error(e?.message || 'Failed to initialize account profile.');
@@ -207,13 +216,17 @@ export const loginUser = async (email: string, password: string): Promise<UserPr
 export const signInWithGoogle = async (
   role?: UserRole, 
   isSignUp: boolean = false,
-  lawyerMeta?: { city?: string; specialization?: string[] }
+  lawyerMeta?: { city?: string; specialization?: string[]; phone?: string; whatsapp?: string; barCouncil?: string; licenseNumber?: string }
 ): Promise<UserProfile> => {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   
   const result = await signInWithPopup(auth, provider);
   const user = result.user;
+  if (!isSignUp && getAdditionalUserInfo(result)?.isNewUser) {
+    await signOut(auth);
+    throw new Error('Please register before signing in with Google.');
+  }
 
   const docRef = doc(db, 'users', user.uid);
   let docSnap;
@@ -242,12 +255,23 @@ export const signInWithGoogle = async (
     return existingProfile;
   }
 
+  if (!isSignUp) {
+    return recoverOrphanProfile(user);
+  }
+
   // Brand new user registration
   const assignedRole = role || 'client';
   const now = Date.now();
+  const intentRef = doc(db, 'registration_intents', user.uid);
+  await setDoc(intentRef, {
+    uid: user.uid, email: user.email, role: assignedRole,
+    displayName: user.displayName || 'User', createdAt: now, expiresAt: now + 1800000,
+    ...(lawyerMeta || {})
+  });
   const newUserProfile: any = {
     id: user.uid,
     role: assignedRole,
+    ...(lawyerMeta?.phone ? { phone: lawyerMeta.phone, whatsapp: lawyerMeta.whatsapp } : {}),
     email: user.email,
     displayName: user.displayName || (assignedRole === 'lawyer' ? 'Counselor' : 'Google User'),
     photoURL: user.photoURL || null,
@@ -262,12 +286,12 @@ export const signInWithGoogle = async (
     newUserProfile.city = lawyerMeta?.city || 'Pakistan';
     const rawSpecs = lawyerMeta?.specialization || [];
     newUserProfile.specialization = rawSpecs.map(s => normalizeSpecialization(s)).slice(0, 5);
-    newUserProfile.experienceYears = 0;
     newUserProfile.rating = 0;
     newUserProfile.ratingCount = 0;
   }
 
   await setDoc(docRef, newUserProfile);
+  if (assignedRole !== 'lawyer') safeDeleteDoc(intentRef);
   return newUserProfile as UserProfile;
 };
 

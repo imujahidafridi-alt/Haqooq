@@ -9,9 +9,14 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ReportModal } from './ReportModal';
 import { db } from '../../lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
-import { PublicLawyerProfile } from '../../types/models';
+import {
+  COURT_LEVEL_LABELS,
+  CONSULTATION_MODE_LABELS,
+  LAWYER_LANGUAGES,
+} from '../../constants/legalDomains';
+import { CourtLevel, PublicLawyerProfile } from '../../types/models';
 import { chatService } from '../../services/chatService';
-import { Star, MapPin, Briefcase, Award, MessageSquare, ShieldAlert, CheckCircle2 } from 'lucide-react';
+import { Star, MapPin, Award, MessageSquare, ShieldAlert, CheckCircle2 } from 'lucide-react';
 
 interface Props {
   isOpen: boolean;
@@ -42,22 +47,59 @@ export const PublicProfileModal: React.FC<Props> = ({
 
     const fetchPublicProfile = async () => {
       setLoading(true);
+      setProfile(null);
       try {
         const snap = await getDoc(doc(db, 'users', userId));
         if (snap.exists()) {
           const data = snap.data();
+          if (data.role !== 'lawyer' || data.status !== 'verified') {
+            addToast('This lawyer profile is not publicly available.', 'warning');
+            onClose();
+            return;
+          }
+
+          const courtLevels = Array.isArray(data.courtLevels)
+            ? data.courtLevels.filter(
+                (level: unknown): level is CourtLevel =>
+                  typeof level === 'string' &&
+                  Object.prototype.hasOwnProperty.call(COURT_LEVEL_LABELS, level)
+              )
+            : [];
+          const consultationModes = Array.isArray(data.consultationModes)
+            ? data.consultationModes.filter(
+                (mode: unknown): mode is keyof typeof CONSULTATION_MODE_LABELS =>
+                  typeof mode === 'string' &&
+                  Object.prototype.hasOwnProperty.call(CONSULTATION_MODE_LABELS, mode)
+              )
+            : [];
+
           setProfile({
             id: snap.id,
             displayName: data.displayName || 'Advocate',
             photoURL: data.photoURL || null,
             city: data.city || 'Pakistan',
             specialization: Array.isArray(data.specialization) ? data.specialization : [],
-            experienceYears: typeof data.experienceYears === 'number' ? data.experienceYears : 0,
             rating: typeof data.rating === 'number' ? data.rating : 0,
             ratingCount: typeof data.ratingCount === 'number' ? data.ratingCount : 0,
             isPremium: Boolean(data.isPremium),
             discoveryScore: typeof data.discoveryScore === 'number' ? data.discoveryScore : 0,
-            status: data.status === 'verified' ? 'verified' : 'verified',
+            status: 'verified',
+            bio: typeof data.bio === 'string' ? data.bio.slice(0, 600) : undefined,
+            professionalExperience:
+              typeof data.professionalExperience === 'string'
+                ? data.professionalExperience.slice(0, 1200)
+                : undefined,
+            education: typeof data.education === 'string' ? data.education.slice(0, 200) : undefined,
+            languages: Array.isArray(data.languages)
+              ? data.languages
+                  .filter(
+                    (language: unknown): language is string =>
+                      typeof language === 'string' && LAWYER_LANGUAGES.some(option => option === language)
+                  )
+                  .slice(0, 8)
+              : [],
+            courtLevels,
+            consultationModes,
           });
         } else {
           addToast('Advocate profile not found', 'error');
@@ -111,7 +153,7 @@ export const PublicProfileModal: React.FC<Props> = ({
 
   return (
     <>
-      <Modal isOpen={isOpen} onClose={onClose} title="Advocate Profile" maxWidth="600px">
+      <Modal isOpen={isOpen} onClose={onClose} title="Lawyer Profile" maxWidth="600px">
         {loading || !profile ? (
           <div className="flex justify-center items-center py-16">
             <LoadingSpinner size="lg" label="Loading advocate credentials..." />
@@ -132,7 +174,7 @@ export const PublicProfileModal: React.FC<Props> = ({
 
                 <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-1">
                   <MapPin size={13} className="text-slate-400" />
-                  <span>{profile.city}</span>
+                  <span>Primary practice city: {profile.city}</span>
                 </div>
 
                 <div className="flex items-center gap-3 mt-2 text-xs">
@@ -142,11 +184,6 @@ export const PublicProfileModal: React.FC<Props> = ({
                     <span className="text-slate-400 font-normal">
                       ({profile.ratingCount} reviews)
                     </span>
-                  </div>
-                  <span className="text-slate-300">•</span>
-                  <div className="flex items-center gap-1 text-slate-600 font-medium">
-                    <Briefcase size={13} className="text-slate-400" />
-                    <span>{profile.experienceYears} Years Practice</span>
                   </div>
                 </div>
               </div>
@@ -181,37 +218,105 @@ export const PublicProfileModal: React.FC<Props> = ({
                     </span>
                   ))
                 ) : (
-                  <span className="text-xs text-slate-400">
-                    General Civil &amp; Criminal Practice
-                  </span>
+                <span className="text-xs text-slate-400">Practice areas not listed</span>
                 )}
               </div>
             </div>
 
+            {(profile.bio ||
+              profile.professionalExperience ||
+              profile.education ||
+              profile.languages?.length ||
+              profile.courtLevels?.length ||
+              profile.consultationModes?.length) && (
+              <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
+                {profile.bio && (
+                <div className="sm:col-span-2">
+                  <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    About
+                  </h3>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                    {profile.bio}
+                  </p>
+                </div>
+                )}
+                {profile.professionalExperience && (
+                  <div className="sm:col-span-2">
+                    <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      Professional Experience (Self-reported)
+                    </h3>
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                      {profile.professionalExperience}
+                    </p>
+                  </div>
+                )}
+                {profile.education && (
+                <div>
+                  <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Education &amp; Qualifications
+                  </h3>
+                  <p className="text-sm text-slate-700">{profile.education}</p>
+                </div>
+                )}
+                {profile.languages?.length ? (
+                <div>
+                  <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Languages
+                  </h3>
+                  <p className="text-sm text-slate-700">{profile.languages.join(', ')}</p>
+                </div>
+                ) : null}
+                {profile.courtLevels?.length ? (
+                <div>
+                  <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Courts &amp; Forums
+                  </h3>
+                  <p className="text-sm text-slate-700">
+                    {profile.courtLevels.map((level) => COURT_LEVEL_LABELS[level]).join(', ')}
+                  </p>
+                </div>
+                ) : null}
+                {profile.consultationModes?.length ? (
+                <div>
+                  <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Consultation Format
+                  </h3>
+                  <p className="text-sm text-slate-700">
+                    {profile.consultationModes.map((mode) => CONSULTATION_MODE_LABELS[mode]).join(', ')}
+                  </p>
+                </div>
+                ) : null}
+              </div>
+            )}
+
             {/* Action Buttons */}
             <div className="flex items-center justify-between pt-4 border-t border-slate-100 mt-2">
-              <button
-                type="button"
-                onClick={() => setShowReport(true)}
-                className="text-slate-400 hover:text-rose-600 text-xs flex items-center gap-1.5 transition-colors cursor-pointer p-1"
-                title="Report profile to trust & safety"
-              >
-                <ShieldAlert size={14} />
-                <span>Report Advocate</span>
-              </button>
+              {currentUser?.id !== profile.id && (
+                <button
+                  type="button"
+                  onClick={() => setShowReport(true)}
+                  className="text-slate-400 hover:text-rose-600 text-xs flex items-center gap-1.5 transition-colors cursor-pointer p-1"
+                  title="Report profile to trust & safety"
+                >
+                  <ShieldAlert size={14} />
+                  <span>Report Advocate</span>
+                </button>
+              )}
 
               <div className="flex items-center gap-2">
                 <Button variant="outline" onClick={onClose}>
                   Close
                 </Button>
-                <Button
-                  variant="primary"
-                  loading={isInitiating}
-                  onClick={handleStartConsultation}
-                  icon={<MessageSquare size={16} />}
-                >
-                  Start Consultation
-                </Button>
+                {currentUser?.id !== profile.id && (
+                  <Button
+                    variant="primary"
+                    loading={isInitiating}
+                    onClick={handleStartConsultation}
+                    icon={<MessageSquare size={16} />}
+                  >
+                    Start Consultation
+                  </Button>
+                )}
               </div>
             </div>
           </div>

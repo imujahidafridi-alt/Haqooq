@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuthStore } from '../../store/authStore';
 import { useUiStore } from '../../store/uiStore';
 import { registerUser, signInWithGoogle } from '../../services/authService';
@@ -6,6 +6,7 @@ import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { UserRole, PracticeArea } from '../../types/models';
 import { CANONICAL_PRACTICE_AREAS, CITIES } from '../../constants/legalDomains';
+import { BAR_COUNCILS } from '../../constants/barCouncils';
 import { User, Briefcase, Mail, Lock, CheckCircle2, Scale, MapPin, ChevronDown, ArrowLeft } from 'lucide-react';
 
 interface Props {
@@ -17,23 +18,57 @@ interface Props {
 export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = 'client', onBackToLanding }) => {
   const [role, setRole] = useState<UserRole>(initialRole);
   const [displayName, setDisplayName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
+  const [barCouncil, setBarCouncil] = useState('');
+  const [licenseNumber, setLicenseNumber] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [city, setCity] = useState<string>('Lahore');
-  const [selectedSpecs, setSelectedSpecs] = useState<PracticeArea[]>(['Property / Real Estate Law']);
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [city, setCity] = useState<string>('');
+  const [selectedSpecs, setSelectedSpecs] = useState<PracticeArea[]>([]);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [method, setMethod] = useState<'email' | 'google'>('email');
+  const [step, setStep] = useState(0);
+  const [sameNumber, setSameNumber] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  useEffect(() => { if (sameNumber) setWhatsapp(phone); }, [phone, sameNumber]);
+
+  const validate = (includeAccount: boolean, includeProfessional: boolean) => {
+    const next: Record<string, string> = {};
+    const validNumber = (value: string) => /^03[0-9]{9}$/.test(value.trim());
+    if (includeAccount && method === 'email') {
+      if (!displayName.trim()) next.displayName = 'Enter your full name.';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) next.email = 'Enter a valid email address.';
+      const passwordError = validatePassword(password);
+      if (passwordError) next.password = passwordError;
+      if (!confirmPassword) next.confirmPassword = 'Re-enter your password.';
+      else if (password !== confirmPassword) next.confirmPassword = 'Passwords do not match.';
+    }
+    if (includeAccount && !validNumber(phone)) next.phone = 'Enter an 11-digit mobile number starting with 03.';
+    if (includeAccount && !validNumber(whatsapp)) next.whatsapp = 'Enter an 11-digit WhatsApp number starting with 03.';
+    if (includeProfessional && role === 'lawyer') {
+      if (!barCouncil) next.barCouncil = 'Select your Bar Council.';
+      if (!licenseNumber.trim()) next.licenseNumber = 'Enter your enrollment or license number.';
+      if (!city) next.city = 'Select your primary practice city.';
+      if (!selectedSpecs.length) next.specialization = 'Select at least one practice area.';
+    }
+    setErrors(next);
+    const first = Object.keys(next)[0];
+    if (first) {
+      requestAnimationFrame(() => document.getElementById(first)?.focus());
+      return false;
+    }
+    return true;
+  };
 
   const { setUser } = useAuthStore();
   const { addToast } = useUiStore();
 
   const toggleSpec = (spec: PracticeArea) => {
     if (selectedSpecs.includes(spec)) {
-      if (selectedSpecs.length > 1) {
-        setSelectedSpecs(selectedSpecs.filter(s => s !== spec));
-      } else {
-        addToast('You must select at least 1 legal practice area.', 'info');
-      }
+      setSelectedSpecs(selectedSpecs.filter(s => s !== spec));
     } else {
       if (selectedSpecs.length < 5) {
         setSelectedSpecs([...selectedSpecs, spec]);
@@ -53,20 +88,12 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!displayName.trim()) {
-      addToast('Please provide your full legal name.', 'error');
+    if (role === 'lawyer' && step === 0) {
+      if (validate(true, false)) { setStep(1); window.scrollTo({ top: 0, behavior: 'smooth' }); }
       return;
     }
-    if (!email.trim()) {
-      addToast('Please provide a valid email address.', 'error');
-      return;
-    }
-
-    const passError = validatePassword(password);
-    if (passError) {
-      addToast(passError, 'error');
-      return;
-    }
+    if (!validate(role !== 'lawyer', true)) return;
+    if (method === 'google') { await handleGoogleSignUp(); return; }
 
     setLoading(true);
     try {
@@ -76,7 +103,8 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
         role,
         displayName,
         city,
-        role === 'lawyer' ? selectedSpecs : undefined
+        role === 'lawyer' ? selectedSpecs : undefined,
+        { phone: phone.trim(), whatsapp: whatsapp.trim(), ...(role === 'lawyer' ? { barCouncil: barCouncil.trim(), licenseNumber: licenseNumber.trim() } : {}) }
       );
       useUiStore.getState().setActiveTab(role === 'lawyer' ? 'feed' : 'cases');
       setUser(profile);
@@ -94,7 +122,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
       const profile = await signInWithGoogle(
         role,
         true,
-        role === 'lawyer' ? { city, specialization: selectedSpecs } : { city }
+        { city, specialization: role === 'lawyer' ? selectedSpecs : [], phone: phone.trim(), whatsapp: whatsapp.trim(), ...(role === 'lawyer' ? { barCouncil: barCouncil.trim(), licenseNumber: licenseNumber.trim() } : {}) }
       );
       useUiStore.getState().setActiveTab(profile.role === 'lawyer' ? 'feed' : 'cases');
       setUser(profile);
@@ -128,7 +156,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
               Create Your Account
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Join Pakistan's premier Bar-verified legal network
+              Find legal help or connect with clients across Pakistan.
             </p>
           </div>
         </div>
@@ -141,7 +169,8 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
           <div className="grid grid-cols-2 gap-3 sm:gap-4 w-full">
             <button
               type="button"
-              onClick={() => setRole('client')}
+              aria-pressed={role === 'client'}
+              onClick={() => { setRole('client'); setStep(0); setErrors({}); }}
               className={`flex flex-col items-center justify-center gap-1.5 px-2.5 py-3 sm:px-4 sm:py-4 rounded-2xl border-2 transition-all cursor-pointer text-center min-h-[96px] min-w-0 ${
                 role === 'client'
                   ? 'border-[#1A365D] bg-blue-50/70 shadow-xs'
@@ -150,16 +179,17 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
             >
               <User size={22} className={`shrink-0 ${role === 'client' ? 'text-[#1A365D]' : 'text-slate-400'}`} />
               <div className={`font-bold text-xs sm:text-sm leading-tight break-words ${role === 'client' ? 'text-[#1A365D]' : 'text-slate-800'}`}>
-                Citizen / Client
+                Client
               </div>
               <div className="text-[10px] sm:text-[11px] text-slate-500 leading-tight">
-                Need legal counsel
+                Looking for legal help
               </div>
             </button>
 
             <button
               type="button"
-              onClick={() => setRole('lawyer')}
+              aria-pressed={role === 'lawyer'}
+              onClick={() => { setRole('lawyer'); setStep(0); setErrors({}); }}
               className={`flex flex-col items-center justify-center gap-1.5 px-2.5 py-3 sm:px-4 sm:py-4 rounded-2xl border-2 transition-all cursor-pointer text-center min-h-[96px] min-w-0 ${
                 role === 'lawyer'
                   ? 'border-[#C5A880] bg-amber-50/50 shadow-xs'
@@ -168,86 +198,78 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
             >
               <Briefcase size={22} className={`shrink-0 ${role === 'lawyer' ? 'text-[#8C6D3B]' : 'text-slate-400'}`} />
               <div className={`font-bold text-xs sm:text-sm leading-tight break-words ${role === 'lawyer' ? 'text-[#8C6D3B]' : 'text-slate-800'}`}>
-                Advocate / Lawyer
+                Lawyer
               </div>
               <div className="text-[10px] sm:text-[11px] text-slate-500 leading-tight">
-                Bar Council verified
+                Practice law and connect with clients
               </div>
             </button>
           </div>
         </div>
 
-        {/* Google Signup Button */}
-        <button
-          type="button"
-          onClick={handleGoogleSignUp}
-          disabled={googleLoading || loading}
-          className="w-full h-11 flex items-center justify-center gap-3 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition-all cursor-pointer shadow-xs disabled:opacity-50 shrink-0"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" className="shrink-0">
-            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
-            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.33 24 12 24z"/>
-            <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"/>
-            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
-          </svg>
-          <span className="truncate">Sign up with Google</span>
-        </button>
-
-        {/* Divider */}
-        <div className="flex items-center gap-3 text-slate-400 text-xs font-semibold select-none">
-          <div className="flex-1 h-px bg-slate-200" />
-          <span className="shrink-0 tracking-wider text-[11px] sm:text-xs">OR REGISTER WITH EMAIL</span>
-          <div className="flex-1 h-px bg-slate-200" />
-        </div>
-
-        {/* Registration Form */}
-        <form onSubmit={handleRegister} className="flex flex-col gap-4 w-full">
-          <Input
-            label="Full Legal Name"
-            type="text"
-            placeholder={role === 'lawyer' ? 'Advocate Ali Khan' : 'Ahmed Hassan'}
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            icon={<User size={16} />}
-            required
-          />
-
-          <Input
-            label="Email Address"
-            type="email"
-            placeholder="name@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            icon={<Mail size={16} />}
-            required
-          />
-
-          <Input
-            label="Password"
-            type="password"
-            placeholder="••••••••"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            icon={<Lock size={16} />}
-            helperText="Minimum 8 characters with at least 1 uppercase letter and 1 number."
-            required
-          />
-
-          {/* City Selection */}
+        <form onSubmit={handleRegister} noValidate className="flex flex-col gap-4 w-full">
+          {role === 'lawyer' && (
+            <p className="text-sm font-semibold text-slate-600" aria-live="polite">
+              {step === 0 ? 'Step 1 of 2 ? Account and contact' : 'Step 2 of 2 ? Professional details'}
+            </p>
+          )}
+          {(role !== 'lawyer' || step === 0) && (
+            <>
+              <fieldset className="flex flex-col gap-3">
+                <legend className="text-base font-bold text-slate-900 mb-2">Account details</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" aria-pressed={method === 'email'} onClick={() => { setMethod('email'); setErrors({}); }} className={`rounded-xl border p-3 text-sm font-semibold ${method === 'email' ? 'border-[#1A365D] bg-blue-50 text-[#1A365D]' : 'border-slate-200'}`}>Email</button>
+                  <button type="button" aria-pressed={method === 'google'} onClick={() => { setMethod('google'); setErrors({}); }} className={`rounded-xl border p-3 text-sm font-semibold ${method === 'google' ? 'border-[#1A365D] bg-blue-50 text-[#1A365D]' : 'border-slate-200'}`}>Google</button>
+                </div>
+                {method === 'email' ? <>
+                  <Input id="displayName" label="Full legal name" value={displayName} onChange={e => setDisplayName(e.target.value)} autoComplete="name" error={errors.displayName} />
+                  <Input id="email" label="Email address" type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" error={errors.email} />
+                  <Input id="password" label="Password" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" error={errors.password} helperText="At least 8 characters, including uppercase, lowercase and a number." />
+                  <Input id="confirmPassword" label="Re-type password" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} autoComplete="new-password" error={errors.confirmPassword} />
+                </> : <p className="text-sm text-slate-600">You will choose your Google account after entering your details.</p>}
+              </fieldset>
+              <fieldset className="flex flex-col gap-3 border-t border-slate-200 pt-4">
+                <legend className="text-base font-bold text-slate-900">Contact details</legend>
+                <Input id="phone" label="Phone number" type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="03XXXXXXXXX" autoComplete="tel" error={errors.phone} helperText="Enter 11 digits starting with 03." />
+                <label className="flex items-center gap-2 text-sm text-slate-700">
+                  <input type="checkbox" checked={sameNumber} onChange={e => setSameNumber(e.target.checked)} /> WhatsApp number is the same as my phone
+                </label>
+                <Input id="whatsapp" label="WhatsApp number" type="tel" value={whatsapp} onChange={e => setWhatsapp(e.target.value)} disabled={sameNumber} placeholder="03XXXXXXXXX" error={errors.whatsapp} />
+              </fieldset>
+            </>
+          )}
+          {(role !== 'lawyer' || step === 1) && <>
+            {role === 'lawyer' && <>
+              <h2 className="text-base font-bold text-slate-900">Professional details</h2>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="barCouncil" className="text-xs font-semibold uppercase tracking-wider text-slate-700">Bar Council</label>
+                <select id="barCouncil" value={barCouncil} onChange={e => setBarCouncil(e.target.value)} aria-invalid={Boolean(errors.barCouncil)} aria-describedby={errors.barCouncil ? 'barCouncil-error' : undefined} className="w-full h-11 px-3.5 bg-white border border-slate-200 rounded-xl text-slate-900 text-sm focus:border-[#1A365D] focus:ring-3 focus:ring-[#1A365D]/10 outline-none">
+                  <option value="">Select your Bar Council</option>
+                  {BAR_COUNCILS.map(council => <option key={council} value={council}>{council}</option>)}
+                </select>
+                {errors.barCouncil && <p id="barCouncil-error" role="alert" className="text-xs text-rose-600">{errors.barCouncil}</p>}
+              </div>
+              <Input id="licenseNumber" label="Enrollment / license number" value={licenseNumber} onChange={e => setLicenseNumber(e.target.value)} error={errors.licenseNumber} />
+            </>}
+        {/* City Selection */}
           <div className="flex flex-col gap-1.5 w-full">
-            <label htmlFor="register-city" className="text-xs font-semibold uppercase tracking-wider text-slate-700 select-none">
-              Primary Jurisdiction City
+            <label htmlFor="city" className="text-xs font-semibold uppercase tracking-wider text-slate-700 select-none">
+              {role === 'lawyer' ? 'Primary Practice City' : 'City (optional)'}
             </label>
             <div className="relative flex items-center w-full">
               <div className="absolute inset-y-0 left-0 w-11 flex items-center justify-center pointer-events-none text-slate-400 z-10">
                 <MapPin size={16} />
               </div>
               <select
-                id="register-city"
+                id="city"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
+                aria-invalid={Boolean(errors.city)}
                 className="w-full h-11 pl-11 pr-10 bg-white border border-slate-200 hover:border-slate-300 rounded-xl text-slate-900 text-sm font-medium focus:bg-white focus:border-[#1A365D] focus:ring-3 focus:ring-[#1A365D]/10 transition-all outline-none shadow-xs appearance-none cursor-pointer"
               >
+                <option value="">
+                  {role === 'lawyer' ? 'Select your practice city' : 'Choose a city'}
+                </option>
                 {CITIES.map((c) => (
                   <option key={c} value={c}>{c}</option>
                 ))}
@@ -258,6 +280,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
             </div>
           </div>
 
+          {errors.city && <p className="text-xs text-rose-600" role="alert">{errors.city}</p>}
           {/* Lawyer Practice Areas Multi-Select */}
           {role === 'lawyer' && (
             <div className="flex flex-col gap-2 pt-1 w-full">
@@ -276,6 +299,8 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
                     <button
                       key={spec}
                       type="button"
+                      id={spec === CANONICAL_PRACTICE_AREAS[0] ? 'specialization' : undefined}
+                      aria-pressed={isSelected}
                       onClick={() => toggleSpec(spec)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 border max-w-full ${
                         isSelected
@@ -295,16 +320,25 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
               </div>
             </div>
           )}
+          {errors.specialization && <p className="text-xs text-rose-600" role="alert">{errors.specialization}</p>}
+          {role === 'lawyer' && (
+            <p className="text-xs leading-relaxed text-slate-500">
+              After signup, upload your Bar Council license or enrollment certificate for review.
+              Lawyer accounts remain pending until credentials are approved.
+            </p>
+          )}
 
-          <div className="pt-2">
+          </>}
+          <div className="pt-2 flex flex-col gap-2">
+            {role === 'lawyer' && step === 1 && <button type="button" onClick={() => { setStep(0); setErrors({}); }} className="text-sm font-semibold text-[#1A365D]">Back to account details</button>}
             <Button
               type="submit"
               variant="primary"
               size="lg"
-              loading={loading}
+              loading={loading || googleLoading}
               fullWidth
             >
-              Complete Registration
+              {role === 'lawyer' && step === 0 ? 'Continue' : method === 'google' ? 'Continue with Google' : 'Create account'}
             </Button>
           </div>
         </form>

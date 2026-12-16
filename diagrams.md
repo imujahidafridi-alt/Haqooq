@@ -104,7 +104,7 @@ erDiagram
         string status "pending | verified | rejected"
         string phone
         string city
-        int experienceYears
+        string professionalExperience "Self-reported"
         string photoURL
         string credentialUrl
         int credits
@@ -204,7 +204,7 @@ erDiagram
         string phone "Optional"
         string city "Optional (Lawyers)"
         array specialization "Optional (Lawyers)"
-        number experienceYears "Optional (Lawyers)"
+        string professionalExperience "Optional; self-reported (Lawyers)"
         string photoURL "Optional (Avatar URL)"
         string credentialUrl "Optional (License URL)"
         number credits "Optional (Lawyer Credits)"
@@ -309,7 +309,7 @@ erDiagram
 | `phone` | `string` | Contact number |
 | `city` | `string` | Operational city (Lawyers only) |
 | `specialization` | `array [string]` | Legal domains (Lawyers only) |
-| `experienceYears` | `number` | Experience years (Lawyers only) |
+| `professionalExperience` | `string` | Self-reported professional history (Lawyers only) |
 | `photoURL` | `string` | Avatar image link in Storage |
 | `credentialUrl` | `string` | License proof PDF link in Storage |
 | `credits` | `number` | Bidding credits (Lawyers only) |
@@ -500,7 +500,7 @@ classDiagram
     class LawyerProfile {
         +String city
         +String[] specialization
-        +int experienceYears
+        +String professionalExperience
         +String credentialUrl
         +boolean isPremium
         +float rating

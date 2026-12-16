@@ -348,7 +348,7 @@ export const LandingView: React.FC<Props> = ({ onLogin, onRegister }) => {
 
               <ol className="mt-6 space-y-5">
                 {[
-                  { title: 'Post your legal matter', text: 'Describe your issue in plain language. It is classified into the right practice area and kept private.' },
+                  { title: 'Post your legal matter', text: 'Describe your issue in plain language, choose the relevant practice area, and keep your details private.' },
                   { title: 'Compare verified proposals', text: 'Review transparent fees, experience and approach from advocates who have passed credential review.' },
                   { title: 'Hire and collaborate', text: 'Chat securely, share documents and follow your case timeline in one place.' },
                 ].map((step, i) => (

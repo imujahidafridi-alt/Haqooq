@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { CANONICAL_PRACTICE_AREAS, CITIES } from '../constants/legalDomains';
+import {
+  CANONICAL_PRACTICE_AREAS,
+  CITIES,
+  LAWYER_CONSULTATION_MODES,
+  LAWYER_COURT_LEVELS,
+  LAWYER_LANGUAGES,
+} from '../constants/legalDomains';
 
 export const postCaseInputSchema = z.object({
   title: z.string().min(10, 'Title must be at least 10 characters').max(100, 'Title cannot exceed 100 characters'),
@@ -19,7 +25,7 @@ export const searchFiltersSchema = z.object({
   query: z.string().default(''),
   category: z.string().default('All'),
   city: z.string().default(''),
-  sortBy: z.enum(['recommended', 'rating', 'experience']).default('recommended'),
+  sortBy: z.enum(['recommended', 'rating']).default('recommended'),
   page: z.number().int().nonnegative().default(0),
   pageSize: z.number().int().positive().max(50).default(15),
 });
@@ -30,10 +36,15 @@ export const publicLawyerProfileSchema = z.object({
   photoURL: z.string().nullable().optional(),
   city: z.string().default('Pakistan'),
   specialization: z.array(z.string()).default([]),
-  experienceYears: z.number().nonnegative().default(0),
   rating: z.number().min(0).max(5).default(0),
   ratingCount: z.number().int().nonnegative().default(0),
   isPremium: z.boolean().default(false),
   discoveryScore: z.number().default(0),
   status: z.literal('verified'),
+  bio: z.string().max(600).optional(),
+  professionalExperience: z.string().max(1200).optional(),
+  education: z.string().max(200).optional(),
+  languages: z.array(z.enum(LAWYER_LANGUAGES)).max(8).optional(),
+  courtLevels: z.array(z.enum(LAWYER_COURT_LEVELS)).max(5).optional(),
+  consultationModes: z.array(z.enum(LAWYER_CONSULTATION_MODES)).max(2).optional(),
 });

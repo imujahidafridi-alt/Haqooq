@@ -1,5 +1,5 @@
-import { collection, query, where, getDocs, doc, updateDoc, count, getCountFromServer } from 'firebase/firestore';
-import { db } from '../../../services/firebaseConfig';
+import { collection, query, where, getDocs, doc, updateDoc, getDoc, count, getCountFromServer } from 'firebase/firestore';
+import { db, auth } from '../../../services/firebaseConfig';
 import { UserProfile } from '../../../types/models';
 
 export const getAdminStats = async () => {
@@ -64,10 +64,14 @@ export const getPendingLawyers = async (): Promise<UserProfile[]> => {
 export const approveLawyer = async (lawyerId: string): Promise<void> => {
   try {
     const lawyerRef = doc(db, 'users', lawyerId);
+    if ((await getDoc(doc(db, 'lawyer_verifications', lawyerId))).exists()) throw new Error('Review this application in the web administration panel.');
+    const profile = await getDoc(lawyerRef);
+    if (!profile.exists() || !profile.data().credentialUrl || !['pending', 'under_review', 'rejected'].includes(profile.data().status)) throw new Error('An application with uploaded credentials is required.');
     await updateDoc(lawyerRef, {
+      verificationMethod: 'manual_bar_council',
+      verifiedBy: auth.currentUser?.uid || '',
       status: 'verified',
-      verifiedAt: Date.now(),
-      credits: 10
+      verifiedAt: Date.now()
     });
   } catch (error) {
     console.error("Error verifying lawyer in Firestore:", error);
@@ -81,6 +85,7 @@ export const approveLawyer = async (lawyerId: string): Promise<void> => {
 export const rejectLawyer = async (lawyerId: string, reason?: string): Promise<void> => {
   try {
     const lawyerRef = doc(db, 'users', lawyerId);
+    if ((await getDoc(doc(db, 'lawyer_verifications', lawyerId))).exists()) throw new Error('Review this application in the web administration panel.');
     await updateDoc(lawyerRef, {
       status: 'rejected',
       rejectionReason: reason || 'Credentials could not be authenticated against the Pakistan Bar Council records.',

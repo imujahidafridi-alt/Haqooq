@@ -1,11 +1,9 @@
-import { 
+import { runTransaction, 
   collection, 
-  addDoc, 
   query, 
   orderBy, 
   onSnapshot, 
   doc, 
-  setDoc, 
   updateDoc, 
   serverTimestamp, 
   limit, 
@@ -38,57 +36,20 @@ export const getCaseDetails = async (caseId: string): Promise<LegalCase | null> 
   }
 };
 
-export const ensureChatThread = async (
-  chatId: string, 
-  currentUserId: string,
-  targetUserId?: string,
-  caseId?: string
-) => {
-  if (!chatId || !currentUserId) return;
-
-  const chatRef = doc(db, 'chats', chatId);
-  try {
-    const chatDoc = await getDoc(chatRef);
-    if (!chatDoc.exists()) {
-      const isDirect = chatId.startsWith('direct-');
-      let participants: string[] = [];
-
-      if (isDirect) {
-        const parts = chatId.split('-');
-        if (parts.length === 3) {
-          participants = [parts[1], parts[2]];
-        } else if (targetUserId) {
-          participants = [currentUserId, targetUserId];
-        }
-      } else if (caseId) {
-        try {
-          const caseSnap = await getDoc(doc(db, 'cases', caseId));
-          if (caseSnap.exists()) {
-            const cData = caseSnap.data();
-            participants = [cData.clientId, cData.assignedLawyerId].filter(Boolean);
-          }
-        } catch (e) {}
-      }
-
-      // Security rule requirement: participants must have size 2, both differ, and include current user
-      if (
-        participants.length === 2 && 
-        participants[0] !== participants[1] && 
-        participants.includes(currentUserId)
-      ) {
-        await setDoc(chatRef, {
-          participants,
-          caseId: isDirect ? null : (caseId || null),
-          lastMessage: '',
-          updatedAt: serverTimestamp(),
-          createdAt: serverTimestamp(),
-          unreadCount: {}
-        });
-      }
+export const ensureChatThread = async (chatId: string, uid: string, _targetId?: string, _caseId?: string) => {
+  if (!chatId.startsWith('direct-')) return;
+  const pair = chatId.slice('direct-'.length);
+  const other = pair.startsWith(uid + '-') ? pair.slice(uid.length + 1)
+    : pair.endsWith('-' + uid) ? pair.slice(0, -(uid.length + 1)) : '';
+  if (!other || other === uid) throw new Error('Invalid direct conversation.');
+  const ref = doc(db, 'chats', chatId);
+  await runTransaction(db, async tx => {
+    const thread = await tx.get(ref);
+    if (!thread.exists()) {
+      tx.set(ref, { participants: [uid, other], caseId: null, lastMessage: '',
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(), unreadCount: {} });
     }
-  } catch (error) {
-    console.warn('[chatService] ensureChatThread note:', error);
-  }
+  });
 };
 
 export const subscribeToInboxChats = (
@@ -127,7 +88,7 @@ export const listenToMessages = (
   limitCount: number = 60
 ): Unsubscribe => {
   const messagesRef = collection(db, 'chats', chatId, 'messages');
-  const q = query(messagesRef, orderBy('createdAt', 'asc'), limit(limitCount));
+  const q = query(messagesRef, orderBy('createdAt', 'desc'), limit(limitCount));
 
   return onSnapshot(
     q, 
@@ -143,7 +104,7 @@ export const listenToMessages = (
           createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (data.createdAt || Date.now())
         });
       });
-      callback(msgs);
+      callback(msgs.reverse());
     },
     (error) => {
       console.warn('[chatService] listenToMessages failed:', error);
@@ -153,61 +114,20 @@ export const listenToMessages = (
 };
 
 export const sendMessage = async (chatId: string, senderId: string, text: string) => {
-  if (!text.trim()) return;
-
-  const isDirect = chatId.startsWith('direct-');
-  const parts = chatId.split('-');
-  let defaultParticipants = isDirect && parts.length === 3 ? [parts[1], parts[2]] : [senderId];
-  let recipientId = isDirect && parts.length === 3 ? parts.find(p => p !== senderId && p !== 'direct') : null;
-
-  if (!isDirect) {
-    try {
-      const caseSnap = await getDoc(doc(db, 'cases', chatId));
-      if (caseSnap.exists()) {
-        const cData = caseSnap.data();
-        const caseParticipants = [cData.clientId, cData.assignedLawyerId].filter(Boolean);
-        if (caseParticipants.length > 0) {
-          defaultParticipants = Array.from(new Set([...defaultParticipants, ...caseParticipants]));
-          recipientId = defaultParticipants.find(p => p !== senderId) || null;
-        }
-      }
-    } catch (err) {
-      console.warn('Could not load case for chat thread creation:', err);
-    }
-  }
-
-  const chatRef = doc(db, 'chats', chatId);
-  const chatDoc = await getDoc(chatRef);
-
-  // 1. FIRST ensure parent chat document exists with participants to satisfy Firestore rules
-  if (!chatDoc.exists()) {
-    await setDoc(chatRef, {
-      participants: defaultParticipants,
-      lastMessage: text.trim(),
-      caseId: isDirect ? null : chatId,
-      updatedAt: serverTimestamp(),
-      createdAt: serverTimestamp(),
-      unreadCount: recipientId ? { [recipientId]: 1 } : {}
+  const body = text.trim();
+  if (!body) return;
+  const thread = doc(db, 'chats', chatId);
+  const message = doc(collection(thread, 'messages'));
+  await runTransaction(db, async tx => {
+    const snapshot = await tx.get(thread);
+    const participants: string[] = snapshot.data()?.participants || [];
+    const recipient = participants.find(id => id !== senderId);
+    if (!recipient || !participants.includes(senderId)) throw new Error('Conversation unavailable.');
+    tx.update(thread, {
+      lastMessage: body, updatedAt: serverTimestamp(),
+      [`unreadCount.${recipient}`]: increment(1)
     });
-  } else {
-    const updatePayload: any = {
-      lastMessage: text.trim(),
-      updatedAt: serverTimestamp(),
-      participants: defaultParticipants
-    };
-    if (recipientId) {
-      updatePayload[`unreadCount.${recipientId}`] = increment(1);
-    }
-    await setDoc(chatRef, updatePayload, { merge: true });
-  }
-
-  // 2. SECOND add message document to subcollection
-  const messagesRef = collection(db, 'chats', chatId, 'messages');
-  await addDoc(messagesRef, {
-    chatId,
-    senderId,
-    text: text.trim(),
-    createdAt: serverTimestamp(),
+    tx.set(message, { chatId, senderId, text: body, createdAt: serverTimestamp() });
   });
 };
 

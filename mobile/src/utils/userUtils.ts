@@ -1,4 +1,4 @@
-import { UserProfile, LawyerProfile } from '../types/models';
+import { UserProfile, LawyerProfile, UserStatus } from '../types/models';
 
 /**
  * Canonical helper to check whether a user profile is a Bar Council verified advocate.
@@ -23,4 +23,19 @@ export const isLawyer = (user: UserProfile | null | undefined): boolean => {
  */
 export const isClient = (user: UserProfile | null | undefined): boolean => {
   return !!user && user.role === 'client';
+};
+
+export const getLawyerVerificationStatusLabel = (status: UserStatus): string => {
+  switch (status) {
+    case 'verified':
+      return 'Verified by Bar Council';
+    case 'under_review':
+      return 'Credentials in review';
+    case 'rejected':
+      return 'Verification rejected';
+    case 'suspended':
+      return 'Account suspended';
+    default:
+      return 'Verification pending';
+  }
 };

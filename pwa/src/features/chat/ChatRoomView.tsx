@@ -58,7 +58,12 @@ export const ChatRoomView: React.FC<Props> = ({ chatId, chatTitle, onBack }) => 
       }
     };
 
-    init();
+    init().catch(() => {
+      if (isMounted) {
+        setIsLoading(false);
+        addToast('Conversation unavailable. Check your connection and reopen this chat.', 'error');
+      }
+    });
 
     return () => {
       isMounted = false;

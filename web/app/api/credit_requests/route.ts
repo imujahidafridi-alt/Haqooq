@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebaseAdmin';
 import { verifyAdminRequest } from '@/lib/server/auth';
@@ -74,9 +75,9 @@ export const GET = async (request: Request) => {
 };
 
 const PACKAGE_CATALOG: Record<string, { credits: number; amount: number; planName: string }> = {
-  starter: { credits: 10, amount: 250, planName: 'Starter Pack' },
-  professional: { credits: 50, amount: 1000, planName: 'Professional Pack' },
-  elite: { credits: 100, amount: 1800, planName: 'Elite Pack' }
+  starter: { credits: 10, amount: 100, planName: 'Starter Pack' },
+  professional: { credits: 100, amount: 1000, planName: 'Professional Pack' },
+  elite: { credits: 200, amount: 1800, planName: 'Elite Pack' }
 };
 
 export const POST = async (request: Request) => {
@@ -118,15 +119,21 @@ export const POST = async (request: Request) => {
 
       if (action === 'approve') {
         // Authoritative resolution: never trust client-submitted credits or amount
-        const packageKey = (data.packageId || '').toLowerCase();
-        const planNameKey = (data.planName || '').toLowerCase();
-        let matchedPackage = PACKAGE_CATALOG[packageKey];
-        if (!matchedPackage) {
-          if (planNameKey.includes('elite')) matchedPackage = PACKAGE_CATALOG.elite;
-          else if (planNameKey.includes('pro')) matchedPackage = PACKAGE_CATALOG.professional;
-          else matchedPackage = PACKAGE_CATALOG.starter;
+        const packageKey = String(data.packageId || data.planName || '').toLowerCase().replace(/ pack$/, '').trim();
+        const matchedPackage = PACKAGE_CATALOG[packageKey];
+        if (!matchedPackage || Number(data.transactionAmount ?? data.amount) !== matchedPackage.amount) {
+          throw new Error('The submitted payment does not match a current pack. Review the proof before settlement.');
         }
-
+        const reference = String(data.transactionId || '').trim();
+        if (!reference) throw new Error('A payment reference is required for approval.');
+        const referenceKey = createHash('sha256').update(reference.toUpperCase()).digest('hex');
+        const claim = db.collection('payment_references').doc(referenceKey);
+        const previous = await transaction.get(claim);
+        const history = await transaction.get(db.collection('credit_purchases').where('transactionId', '==', reference));
+        if (previous.exists || history.docs.some(entry => entry.id !== requestId && entry.get('status') === 'approved')) {
+          throw new Error('This payment reference has already been credited.');
+        }
+        transaction.create(claim, { requestId, lawyerId });
         const creditsToAdd = matchedPackage.credits;
         const verifiedAmount = matchedPackage.amount;
         
@@ -138,11 +145,8 @@ export const POST = async (request: Request) => {
           processedAt: new Date().toISOString() 
         });
         
-        // 2. Increment credits and auto-verify lawyer if Elite Pack was purchased
-        const updateData: any = { credits: FieldValue.increment(creditsToAdd) };
-        if (matchedPackage.planName === 'Elite Pack') {
-          updateData.status = 'verified';
-        }
+        const updateData: Record<string, FieldValue | boolean> = { credits: FieldValue.increment(creditsToAdd) };
+        if (matchedPackage.planName !== 'Starter Pack') updateData.isPremium = true;
         transaction.update(userRef, updateData);
         
         // 3. Create immutable transaction ledger entry with deterministic operationId

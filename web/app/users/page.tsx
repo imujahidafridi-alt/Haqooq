@@ -16,7 +16,16 @@ export default function UsersPage() {
   const [search, setSearch] = useState('');
   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
   const [actionReason, setActionReason] = useState('');
-  const [showReasonInput, setShowReasonInput] = useState<'reject' | 'suspend' | null>(null);
+  const [reviewConfirmed, setReviewConfirmed] = useState(false);
+  const [verificationSource, setVerificationSource] = useState('');
+  const [reviewNotes, setReviewNotes] = useState('');
+  const { data: applicationResponse, isLoading: applicationLoading, isError: applicationError } = useQuery({
+    queryKey: ['lawyer-verification', selectedUser?.id],
+    queryFn: () => apiFetch('/api/lawyer-verification?userId=' + encodeURIComponent(selectedUser!.id)),
+    enabled: Boolean(selectedUser?.id && selectedUser.role === 'lawyer'),
+  });
+  const application = applicationResponse?.application || null;
+  const [showReasonInput, setShowReasonInput] = useState<'reject' | 'suspend' | 'more_info' | null>(null);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -35,14 +44,15 @@ export default function UsersPage() {
   });
 
   const actionMutation = useMutation({
-    mutationFn: async ({ userId, action, reason }: { userId: string; action: string; reason?: string }) => {
+    mutationFn: async ({ userId, action, reason, reviewConfirmed, verificationSource, reviewNotes }: { userId: string; action: string; reason?: string; reviewConfirmed?: boolean; verificationSource?: string; reviewNotes?: string }) => {
       return apiFetch('/api/users/actions', {
         method: 'POST',
-        body: JSON.stringify({ userId, action, reason })
+        body: JSON.stringify({ userId, action, reason, reviewConfirmed, verificationSource, reviewNotes })
       });
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['lawyer-verification'] });
       toast.success(`User status updated successfully`);
       setSelectedUser(null);
       setShowReasonInput(null);
@@ -76,12 +86,21 @@ export default function UsersPage() {
     setSelectedUser(user);
     setShowReasonInput(null);
     setActionReason('');
+    setReviewConfirmed(false);
+    setVerificationSource('');
+    setReviewNotes('');
+
   };
 
-  const handleActionSubmit = (action: 'verify' | 'reject' | 'suspend' | 'unsuspend') => {
+  const handleActionSubmit = (action: 'verify' | 'reject' | 'suspend' | 'unsuspend' | 'more_info') => {
     if (!selectedUser) return;
     
-    if ((action === 'reject' || action === 'suspend') && !actionReason.trim()) {
+    if (action === 'verify' && !reviewConfirmed) {
+      toast.error('Confirm that you checked the license and identity against the relevant Bar Council.');
+      return;
+    }
+    if (action === 'verify' && !verificationSource.trim()) { toast.error('Enter the Bar Council source or contact used.'); return; }
+    if ((action === 'reject' || action === 'suspend' || action === 'more_info') && !actionReason.trim()) {
       toast.error('Please enter a reason for this governance action');
       return;
     }
@@ -89,7 +108,8 @@ export default function UsersPage() {
     actionMutation.mutate({
       userId: selectedUser.id,
       action,
-      reason: actionReason.trim() || undefined
+      reason: actionReason.trim() || undefined,
+      ...(action === 'verify' ? { reviewConfirmed: true, verificationSource: verificationSource.trim(), reviewNotes: reviewNotes.trim() } : {})
     });
   };
 
@@ -198,6 +218,7 @@ export default function UsersPage() {
                   </h4>
                   <p className="text-sm font-semibold text-white">{selectedUser.displayName || 'Unnamed User'}</p>
                   <p className="text-xs text-slate-400">{selectedUser.email || 'N/A'}</p>
+                  {selectedUser.whatsapp && <p className="text-xs text-slate-400 mt-1">WhatsApp: {selectedUser.whatsapp}</p>}
                   {selectedUser.phone && (
                     <p className="text-xs text-slate-400 flex items-center gap-1 mt-1">
                       <Phone className="h-3 w-3" />
@@ -229,21 +250,37 @@ export default function UsersPage() {
                     Professional Credentials
                   </h4>
                   <div className="grid grid-cols-2 gap-4 text-sm">
+                    <div><span className="text-slate-400 block text-xs">Bar Council</span><span className="text-white">{application?.barCouncil || selectedUser.barCouncil || 'Not provided'}</span></div>
+                    <div><span className="text-slate-400 block text-xs">Enrollment / license number</span><span className="text-white">{application?.licenseNumber || selectedUser.licenseNumber || 'Not provided'}</span></div>
                     <div>
                       <span className="text-slate-400 block text-xs">Specializations</span>
                       <span className="text-white font-semibold">{selectedUser.specialization?.join(', ') || 'None Listed'}</span>
                     </div>
                     <div>
-                      <span className="text-slate-400 block text-xs">Experience</span>
-                      <span className="text-white font-semibold">{selectedUser.experienceYears || 0} Years ({selectedUser.city || 'N/A'})</span>
+                      <span className="text-slate-400 block text-xs">Professional Experience (Self-reported)</span>
+                      <span className="text-white font-semibold whitespace-pre-wrap">
+                        {selectedUser.professionalExperience || 'None listed'}
+                      </span>
                     </div>
                   </div>
 
+                  {applicationLoading && <p className="text-slate-400 text-sm">Loading application?</p>}
+                  {applicationError && <p className="text-rose-400 text-sm">Could not load the verification application.</p>}
+                  {application && <div className="grid grid-cols-2 gap-4 text-sm text-slate-300">
+                    <div>License name: {application.fullName}</div><div>Court level: {application.courtLevel?.replaceAll('_', ' ')}</div>
+                    <div>Enrollment date: {application.enrollmentDate || 'Not provided'}</div><div>Expiry date: {application.expiryDate || 'Not provided'}</div>
+                    <div>Father?s or husband?s name: {application.relativeName || 'Not provided'}</div>
+                    <div>Submitted: {application.submittedAt ? new Date(application.submittedAt).toLocaleString() : 'Unknown'}</div>
+                    {application.reviewedAt && <div>Reviewed: {new Date(application.reviewedAt).toLocaleString()} by {application.reviewedBy}</div>}
+                    {application.verificationSource && <div>Source: {application.verificationSource}</div>}
+                    {application.reviewNotes && <div>Notes: {application.reviewNotes}</div>}
+                    {application.reviewReason && <div>Decision reason: {application.reviewReason}</div>}
+                  </div>}
                   <div className="border-t border-slate-850 pt-4">
                     <span className="text-slate-400 block text-xs mb-2">Verification Attachment</span>
-                    {selectedUser.credentialUrl ? (
+                    {application?.documentUrl || selectedUser.credentialUrl ? (
                       <a
-                        href={selectedUser.credentialUrl}
+                        href={application?.documentUrl || selectedUser.credentialUrl}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-2 rounded-xl bg-brand-500/10 border border-brand-500/20 px-4 py-2.5 text-xs text-brand-400 hover:bg-brand-500/20 transition font-bold"
@@ -263,7 +300,7 @@ export default function UsersPage() {
               {showReasonInput && (
                 <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 space-y-3">
                   <label className="text-xs font-bold text-slate-300 block capitalize">
-                    Reason for {showReasonInput === 'reject' ? 'Credentials Rejection' : 'Account Suspension'}
+                    Reason for {showReasonInput === 'reject' ? 'Credentials Rejection' : showReasonInput === 'more_info' ? 'Information Request' : 'Account Suspension'}
                   </label>
                   <textarea
                     placeholder={`Provide a clear reason for the lawyer explaining this decision...`}
@@ -279,7 +316,7 @@ export default function UsersPage() {
                     <Button 
                       variant="danger" 
                       size="sm" 
-                      onClick={() => handleActionSubmit(showReasonInput === 'reject' ? 'reject' : 'suspend')}
+                      onClick={() => handleActionSubmit(showReasonInput)}
                       isLoading={actionMutation.isPending}
                     >
                       Confirm
@@ -288,16 +325,29 @@ export default function UsersPage() {
                 </div>
               )}
 
+              {selectedUser.role === 'lawyer' && ['pending', 'under_review', 'rejected', 'more_info'].includes(selectedUser.status) && <div className="space-y-2">
+                <label className="block text-sm text-slate-300">Bar Council source or contact used for verification</label>
+                <input value={verificationSource} onChange={e => setVerificationSource(e.target.value)} className="w-full rounded-xl bg-slate-800 p-3 text-white" placeholder="Council search or contact" />
+                <label className="block text-sm text-slate-300">Review notes (optional)</label>
+                <textarea value={reviewNotes} onChange={e => setReviewNotes(e.target.value)} className="w-full rounded-xl bg-slate-800 p-3 text-white" />
+              </div>}
+              {selectedUser.role === 'lawyer' && ['pending', 'under_review', 'rejected', 'more_info'].includes(selectedUser.status) && (
+                <label className="flex items-start gap-2 text-sm text-slate-300">
+                  <input type="checkbox" checked={reviewConfirmed} onChange={e => setReviewConfirmed(e.target.checked)} />
+                  I checked the applicant?s identity and license with the relevant Bar Council.
+                </label>
+              )}
               {/* Action Toolbar */}
               {!showReasonInput && (
                 <div className="border-t border-slate-800 pt-5 flex justify-end gap-3">
-                  {selectedUser.status === 'pending' && (
+                  {selectedUser.role === 'lawyer' && ['pending', 'under_review', 'more_info'].includes(selectedUser.status) && (
                     <>
+                      {selectedUser.status === 'under_review' && <Button variant="ghost" onClick={() => setShowReasonInput('more_info')}>Request more information</Button>}
                       <Button variant="danger" onClick={() => setShowReasonInput('reject')} disabled={actionMutation.isPending}>
                         <UserMinus className="h-4 w-4 mr-1.5" />
                         Reject Credentials
                       </Button>
-                      <Button variant="primary" onClick={() => handleActionSubmit('verify')} isLoading={actionMutation.isPending}>
+                      <Button variant="primary" onClick={() => handleActionSubmit('verify')} disabled={applicationLoading || applicationError} isLoading={actionMutation.isPending}>
                         <UserCheck className="h-4 w-4 mr-1.5" />
                         Verify Lawyer
                       </Button>

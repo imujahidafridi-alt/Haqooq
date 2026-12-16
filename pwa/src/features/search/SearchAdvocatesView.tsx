@@ -12,7 +12,6 @@ import {
   Search,
   Star,
   MapPin,
-  Briefcase,
   ChevronRight,
   ShieldCheck,
   Award,
@@ -38,7 +37,7 @@ export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
   const [searchInput, setSearchInput] = useState('');
   const [category, setCategory] = useState('All');
   const [city, setCity] = useState('All Cities');
-  const [sortBy, setSortBy] = useState<'recommended' | 'rating' | 'experience'>('recommended');
+  const [sortBy, setSortBy] = useState<'recommended' | 'rating'>('recommended');
 
   const [advocates, setAdvocates] = useState<PublicLawyerProfile[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -178,7 +177,6 @@ export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
             >
               <option value="recommended">Recommended &amp; Elite</option>
               <option value="rating">Top Rated (Client Reviews)</option>
-              <option value="experience">Most Experienced (Years)</option>
             </select>
           </div>
         </div>
@@ -290,10 +288,6 @@ export const SearchAdvocatesView: React.FC<Props> = ({ onStartChat }) => {
                           ({advocate.ratingCount})
                         </span>
                       </div>
-                      <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md flex items-center gap-1">
-                        <Briefcase size={11} className="text-slate-500" />
-                        <span>{advocate.experienceYears || 0}y Practice</span>
-                      </span>
                     </div>
                   </div>
                 </div>

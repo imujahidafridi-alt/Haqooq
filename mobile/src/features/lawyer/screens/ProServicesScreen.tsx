@@ -208,7 +208,7 @@ export const ProServicesScreen = () => {
               </View>
               <View style={styles.benefitRow}>
                 <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
-                <Text style={styles.benefitText}>Profile Verified Badge</Text>
+                <Text style={styles.benefitText}>Premium Profile Badge</Text>
               </View>
               <View style={styles.benefitRow}>
                 <Ionicons name="checkmark-circle" size={16} color={Colors.success} />

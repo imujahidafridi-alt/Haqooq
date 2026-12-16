@@ -1,7 +1,7 @@
-import { PracticeArea } from '../constants/legalDomains';
+import { ConsultationMode, PracticeArea } from '../constants/legalDomains';
 
 export type UserRole = 'guest' | 'client' | 'lawyer' | 'admin';
-export type UserStatus = 'pending' | 'under_review' | 'verified' | 'rejected' | 'suspended';
+export type UserStatus = 'pending' | 'under_review' | 'more_info' | 'verified' | 'rejected' | 'suspended';
 export type AccountState = 'active' | 'deletion_pending' | 'deleted';
 
 export interface UserProfile {
@@ -13,18 +13,28 @@ export interface UserProfile {
   accountState?: AccountState;
   city?: string;
   photoURL?: string | null;
+  rejectionReason?: string;
   phone?: string;
+  whatsapp?: string;
+  barCouncil?: string;
+  licenseNumber?: string;
   credentialUrl?: string; // added for lawyer verification
   expoPushToken?: string; // device push notification token
   credits?: number;
+  bio?: string;
   createdAt: number;
 }
 
 export interface LawyerProfile extends UserProfile {
   role: 'lawyer';
   specialization: PracticeArea[];
-  experienceYears: number;
   city: string;
+  bio?: string;
+  professionalExperience?: string;
+  education?: string;
+  languages?: string[];
+  courtLevels?: CourtLevel[];
+  consultationModes?: ConsultationMode[];
   rating?: number;
   ratingCount?: number;
   isPremium: boolean;
@@ -43,10 +53,15 @@ export interface EditableLawyerProfile {
   phone?: string;
   city?: string;
   specialization: PracticeArea[];
+  bio?: string;
+  professionalExperience?: string;
+  education?: string;
+  languages?: string[];
+  courtLevels?: CourtLevel[];
+  consultationModes?: ConsultationMode[];
 }
 
 export interface TrustedLawyerMetrics {
-  experienceYears: number;
   rating: number;
   ratingCount: number;
   discoveryScore: number;
@@ -67,12 +82,17 @@ export interface PublicLawyerProfile {
   photoURL?: string | null;
   city: string;
   specialization: string[];
-  experienceYears: number;
   rating: number;
   ratingCount: number;
   isPremium: boolean;
   discoveryScore: number;
   status: 'verified';
+  bio?: string;
+  professionalExperience?: string;
+  education?: string;
+  languages?: string[];
+  courtLevels?: CourtLevel[];
+  consultationModes?: ConsultationMode[];
 }
 
 export type CaseStatus = 

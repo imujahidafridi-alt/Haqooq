@@ -7,7 +7,7 @@ export interface SearchFilters {
   query: string;
   category: string;
   city: string;
-  sortBy: 'recommended' | 'rating' | 'experience';
+  sortBy: 'recommended' | 'rating';
   page?: number;
   pageSize?: number;
 }
@@ -29,15 +29,14 @@ export interface SearchResultPage {
 }
 
 /**
- * Precomputes discovery quality score based on verified customer rating, review volume, and experience.
+ * Precomputes discovery quality score from verified customer ratings and review volume.
  * Note: isPremium is strictly reserved for presentation (PRO badge) and does NOT distort organic scores.
  */
 export const calculateDiscoveryScore = (
   rating: number = 0,
-  ratingCount: number = 0,
-  experienceYears: number = 0
+  ratingCount: number = 0
 ): number => {
-  return Number(((rating * Math.log10(ratingCount + 2)) + (experienceYears * 0.1)).toFixed(2));
+  return Number((rating * Math.log10(ratingCount + 2)).toFixed(2));
 };
 
 /**
@@ -46,17 +45,12 @@ export const calculateDiscoveryScore = (
 const compareAdvocates = (
   a: PublicLawyerProfile, 
   b: PublicLawyerProfile, 
-  sortBy: 'recommended' | 'rating' | 'experience'
+  sortBy: 'recommended' | 'rating'
 ): number => {
-  if (sortBy === 'rating') {
-    if (b.rating !== a.rating) return b.rating - a.rating;
-    if (b.ratingCount !== a.ratingCount) return b.ratingCount - a.ratingCount;
-    if (b.experienceYears !== a.experienceYears) return b.experienceYears - a.experienceYears;
-    return a.id.localeCompare(b.id);
+  if (sortBy === 'recommended' && Boolean(a.isPremium) !== Boolean(b.isPremium)) {
+    return a.isPremium ? -1 : 1;
   }
-
-  if (sortBy === 'experience') {
-    if (b.experienceYears !== a.experienceYears) return b.experienceYears - a.experienceYears;
+  if (sortBy === 'rating') {
     if (b.rating !== a.rating) return b.rating - a.rating;
     if (b.ratingCount !== a.ratingCount) return b.ratingCount - a.ratingCount;
     return a.id.localeCompare(b.id);
@@ -66,7 +60,6 @@ const compareAdvocates = (
   if (b.discoveryScore !== a.discoveryScore) return b.discoveryScore - a.discoveryScore;
   if (b.rating !== a.rating) return b.rating - a.rating;
   if (b.ratingCount !== a.ratingCount) return b.ratingCount - a.ratingCount;
-  if (b.experienceYears !== a.experienceYears) return b.experienceYears - a.experienceYears;
   return a.id.localeCompare(b.id);
 };
 
@@ -105,13 +98,10 @@ export const searchAdvocatesPaginated = async (
         photoURL: data.photoURL || null,
         city: data.city || 'Pakistan',
         specialization: Array.isArray(data.specialization) ? data.specialization : [],
-        experienceYears: typeof data.experienceYears === 'number' ? data.experienceYears : 0,
         rating: typeof data.rating === 'number' ? data.rating : 0,
         ratingCount: typeof data.ratingCount === 'number' ? data.ratingCount : 0,
         isPremium: Boolean(data.isPremium),
-        discoveryScore: typeof data.discoveryScore === 'number' 
-          ? data.discoveryScore 
-          : calculateDiscoveryScore(data.rating, data.ratingCount, data.experienceYears),
+        discoveryScore: calculateDiscoveryScore(data.rating, data.ratingCount),
         status: 'verified' as const,
       };
 

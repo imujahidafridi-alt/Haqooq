@@ -135,7 +135,7 @@ export const RootNavigator = () => {
     <NavigationContainer>
       {user ? (
         <Stack.Navigator screenOptions={{ headerShown: false }}>
-          {user.status === 'suspended' ? (
+          {(user.status === 'suspended' || (user.role === 'lawyer' && user.status !== 'verified')) ? (
             <Stack.Screen name="SuspendedAccount" component={PendingApprovalScreen} />
           ) : (
             <>

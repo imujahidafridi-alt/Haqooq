@@ -1,13 +1,14 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { 
+  connectFirestoreEmulator,
   initializeFirestore, 
   getFirestore, 
   persistentLocalCache, 
   persistentMultipleTabManager 
 } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
-import { getFunctions } from 'firebase/functions';
+import { connectStorageEmulator, getStorage } from 'firebase/storage';
+import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyAfMYwWD0JskbvaFAXIG03lOxX1F5EBR8Q",
@@ -38,4 +39,10 @@ try {
 export { db };
 export const storage = getStorage(app);
 export const functions = getFunctions(app);
+if (import.meta.env.DEV && firebaseConfig.projectId === 'demo-haqooq') {
+  connectAuthEmulator(auth, 'http://127.0.0.1:19099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 18085);
+  connectFunctionsEmulator(functions, '127.0.0.1', 15001);
+  connectStorageEmulator(storage, '127.0.0.1', 19199);
+}
 export default app;

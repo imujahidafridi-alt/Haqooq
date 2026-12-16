@@ -1,4 +1,4 @@
-import { collection, addDoc, query, orderBy, onSnapshot, doc, setDoc, updateDoc, serverTimestamp, limit, startAfter, QueryDocumentSnapshot, arrayUnion, where, getDocs, increment, getDoc } from 'firebase/firestore';
+import { runTransaction, collection, query, orderBy, onSnapshot, doc, updateDoc, serverTimestamp, limit, startAfter, where, getDocs, increment, getDoc } from 'firebase/firestore';
 import { db } from '../../../services/firebaseConfig';
 import { ChatThread, UserProfile, LegalCase } from '../../../types/models';
 
@@ -74,75 +74,40 @@ export const subscribeToInboxChats = (userId: string, callback: (chats: ChatThre
  * Sends a message and updates the parent ChatThread document with the last message 
  * to easily preview in a list view without fetching all messages. Also tracks unread notifications.
  */
-export const sendMessage = async (chatId: string, senderId: string, text: string) => {
-  try {
-    const isDirect = chatId.startsWith('direct-');
-    const parts = chatId.split('-');
-    let defaultParticipants = isDirect && parts.length === 3 ? [parts[1], parts[2]] : [senderId];
-    let recipientId = isDirect && parts.length === 3 ? parts.find(p => p !== senderId && p !== 'direct') : null;
-
-    if (!isDirect) {
-      try {
-        const caseSnap = await getDoc(doc(db, 'cases', chatId));
-        if (caseSnap.exists()) {
-          const cData = caseSnap.data();
-          const caseParticipants = [cData.clientId, cData.assignedLawyerId].filter(Boolean);
-          if (caseParticipants.length > 0) {
-            defaultParticipants = Array.from(new Set([...defaultParticipants, ...caseParticipants]));
-            recipientId = defaultParticipants.find(p => p !== senderId) || null;
-          }
-        }
-      } catch (err) {
-        console.warn("Could not load case for chat thread creation:", err);
-      }
+export const ensureChatThread = async (chatId: string, uid: string, _targetId?: string, _caseId?: string) => {
+  if (!chatId.startsWith('direct-')) return;
+  const pair = chatId.slice('direct-'.length);
+  const other = pair.startsWith(uid + '-') ? pair.slice(uid.length + 1)
+    : pair.endsWith('-' + uid) ? pair.slice(0, -(uid.length + 1)) : '';
+  if (!other || other === uid) throw new Error('Invalid direct conversation.');
+  const ref = doc(db, 'chats', chatId);
+  await runTransaction(db, async tx => {
+    const thread = await tx.get(ref);
+    if (!thread.exists()) {
+      tx.set(ref, { participants: [uid, other], caseId: null, lastMessage: '',
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(), unreadCount: {} });
     }
-
-    const chatRef = doc(db, 'chats', chatId);
-    const chatDoc = await getDoc(chatRef);
-
-    if (!chatDoc.exists()) {
-      // First message in thread — initialize parent document with participants before subcollection write
-      // to satisfy Firestore security rules (request.auth.uid in get(chat).data.participants)
-      await setDoc(chatRef, {
-        participants: defaultParticipants,
-        lastMessage: text,
-        caseId: isDirect ? null : chatId,
-        updatedAt: serverTimestamp(),
-        createdAt: serverTimestamp(),
-        unreadCount: recipientId ? { [recipientId]: 1 } : {}
-      });
-    } else {
-      const updatePayload: any = {
-        lastMessage: text,
-        updatedAt: serverTimestamp(),
-        participants: arrayUnion(senderId)
-      };
-      if (recipientId) {
-        updatePayload[`unreadCount.${recipientId}`] = increment(1);
-      }
-      await setDoc(chatRef, updatePayload, { merge: true });
-    }
-
-    const msgData: Partial<ChatMessage> = {
-      chatId,
-      senderId,
-      text,
-      createdAt: serverTimestamp() // Using server time for accurate cross-device ordering
-    };
-
-    // Add to subcollection now that parent document is verified to exist with participants
-    const messagesRef = collection(db, `chats/${chatId}/messages`);
-    await addDoc(messagesRef, msgData);
-
-  } catch (error) {
-    console.error("Failed to send message:", error);
-    throw error;
-  }
+  });
 };
 
-/**
- * Resets the unread count for the given user in a designated chat
- */
+export const sendMessage = async (chatId: string, senderId: string, text: string) => {
+  const body = text.trim();
+  if (!body) return;
+  const thread = doc(db, 'chats', chatId);
+  const message = doc(collection(thread, 'messages'));
+  await runTransaction(db, async tx => {
+    const snapshot = await tx.get(thread);
+    const participants: string[] = snapshot.data()?.participants || [];
+    const recipient = participants.find(id => id !== senderId);
+    if (!recipient || !participants.includes(senderId)) throw new Error('Conversation unavailable.');
+    tx.update(thread, {
+      lastMessage: body, updatedAt: serverTimestamp(),
+      [`unreadCount.${recipient}`]: increment(1)
+    });
+    tx.set(message, { chatId, senderId, text: body, createdAt: serverTimestamp() });
+  });
+};
+
 export const markChatAsRead = async (chatId: string, userId: string) => {
   if (!chatId || !userId) return;
   try {

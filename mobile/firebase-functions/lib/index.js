@@ -56,15 +56,13 @@ exports.onUserUpdate = functions.firestore.document('users/{userId}')
     // Only index verified lawyers with sanitized public attributes (Zero PII - no email, phone, or credentialUrl)
     const rating = typeof after.rating === 'number' ? after.rating : 0;
     const ratingCount = typeof after.ratingCount === 'number' ? after.ratingCount : 0;
-    const experienceYears = typeof after.experienceYears === 'number' ? after.experienceYears : 0;
-    const discoveryScore = Number(((rating * Math.log10(ratingCount + 2)) + (experienceYears * 0.1)).toFixed(2));
+    const discoveryScore = Number((rating * Math.log10(ratingCount + 2)).toFixed(2));
     const record = {
         objectID: userId,
         id: userId,
         displayName: after.displayName || 'Advocate',
         displayNameNormalized: (after.displayName || '').toLowerCase().trim(),
         specialization: after.specialization || [],
-        experienceYears,
         city: after.city || 'Pakistan',
         cityNormalized: (after.city || 'Pakistan').toLowerCase().trim(),
         rating,
@@ -299,8 +297,7 @@ exports.onReviewCreated = functions.firestore.document('reviews/{reviewId}')
             const newCount = currentCount + 1;
             const newTotalScore = (currentRating * currentCount) + rating;
             const newAverage = Number((newTotalScore / newCount).toFixed(2));
-            const experienceYears = typeof lawyer.experienceYears === 'number' ? lawyer.experienceYears : 0;
-            const newDiscoveryScore = Number(((newAverage * Math.log10(newCount + 2)) + (experienceYears * 0.1)).toFixed(2));
+            const newDiscoveryScore = Number((newAverage * Math.log10(newCount + 2)).toFixed(2));
             transaction.update(lawyerRef, {
                 rating: newAverage,
                 ratingCount: newCount,
@@ -335,15 +332,13 @@ exports.reconcileAlgoliaIndex = functions.https.onCall(async (data, context) => 
         const d = doc.data();
         const rating = typeof d.rating === 'number' ? d.rating : 0;
         const ratingCount = typeof d.ratingCount === 'number' ? d.ratingCount : 0;
-        const experienceYears = typeof d.experienceYears === 'number' ? d.experienceYears : 0;
-        const discoveryScore = Number(((rating * Math.log10(ratingCount + 2)) + (experienceYears * 0.1)).toFixed(2));
+        const discoveryScore = Number((rating * Math.log10(ratingCount + 2)).toFixed(2));
         return {
             objectID: doc.id,
             id: doc.id,
             displayName: d.displayName || 'Advocate',
             displayNameNormalized: (d.displayName || '').toLowerCase().trim(),
             specialization: d.specialization || [],
-            experienceYears,
             city: d.city || 'Pakistan',
             cityNormalized: (d.city || 'Pakistan').toLowerCase().trim(),
             rating,
