@@ -23,6 +23,8 @@ export interface UserProfile {
   expoPushToken?: string;
   credits?: number;
   bio?: string;
+  termsAcceptedAt?: number;
+  termsVersion?: string;
   createdAt: any;
   updatedAt?: any;
 }

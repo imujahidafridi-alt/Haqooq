@@ -8,7 +8,9 @@ import { UserRole, PracticeArea } from '../../types/models';
 import { CANONICAL_PRACTICE_AREAS, CITIES } from '../../constants/legalDomains';
 import { BAR_COUNCILS } from '../../constants/barCouncils';
 import { isValidLicenseNumber } from '../lawyer/verificationPolicy';
-import { User, Briefcase, Mail, Lock, CheckCircle2, Scale, MapPin, ChevronDown, ArrowLeft } from 'lucide-react';
+import { User, Briefcase, Mail, Lock, CheckCircle2, Scale, MapPin, ChevronDown, ArrowLeft, X } from 'lucide-react';
+
+const TERMS_VERSION = '2026-12-16';
 
 interface Props {
   onSwitchToLogin: () => void;
@@ -33,6 +35,8 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
   const [method, setMethod] = useState<'email' | 'google'>('email');
   const [step, setStep] = useState(0);
   const [sameNumber, setSameNumber] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => { if (sameNumber) setWhatsapp(phone); }, [phone, sameNumber]);
 
@@ -94,6 +98,11 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
       return;
     }
     if (!validate(role !== 'lawyer', true)) return;
+    if (!termsAccepted) {
+      setErrors(current => ({ ...current, termsAccepted: 'You must accept the Terms and Conditions to create an account.' }));
+      requestAnimationFrame(() => document.getElementById('termsAccepted')?.focus());
+      return;
+    }
     if (method === 'google') { await handleGoogleSignUp(); return; }
 
     setLoading(true);
@@ -105,7 +114,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
         displayName,
         city,
         role === 'lawyer' ? selectedSpecs : undefined,
-        { phone: phone.trim(), whatsapp: whatsapp.trim(), ...(role === 'lawyer' ? { barCouncil: barCouncil.trim(), licenseNumber: licenseNumber.trim() } : {}) }
+        { phone: phone.trim(), whatsapp: whatsapp.trim(), termsAcceptedAt: Date.now(), termsVersion: TERMS_VERSION, ...(role === 'lawyer' ? { barCouncil: barCouncil.trim(), licenseNumber: licenseNumber.trim() } : {}) }
       );
       useUiStore.getState().setActiveTab(role === 'lawyer' ? 'feed' : 'cases');
       setUser(profile);
@@ -123,7 +132,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
       const profile = await signInWithGoogle(
         role,
         true,
-        { city, specialization: role === 'lawyer' ? selectedSpecs : [], phone: phone.trim(), whatsapp: whatsapp.trim(), ...(role === 'lawyer' ? { barCouncil: barCouncil.trim(), licenseNumber: licenseNumber.trim() } : {}) }
+        { city, specialization: role === 'lawyer' ? selectedSpecs : [], phone: phone.trim(), whatsapp: whatsapp.trim(), termsAcceptedAt: Date.now(), termsVersion: TERMS_VERSION, ...(role === 'lawyer' ? { barCouncil: barCouncil.trim(), licenseNumber: licenseNumber.trim() } : {}) }
       );
       useUiStore.getState().setActiveTab(profile.role === 'lawyer' ? 'feed' : 'cases');
       setUser(profile);
@@ -330,6 +339,25 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
           )}
 
           </>}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div className="flex items-start gap-2.5 text-sm text-slate-700">
+              <input
+                id="termsAccepted"
+                type="checkbox"
+                aria-label="I agree to the Terms and Conditions and Privacy Policy"
+                checked={termsAccepted}
+                onChange={event => {
+                  setTermsAccepted(event.target.checked);
+                  if (event.target.checked) setErrors(current => { const { termsAccepted: _removed, ...rest } = current; return rest; });
+                }}
+                aria-invalid={Boolean(errors.termsAccepted)}
+                aria-describedby={errors.termsAccepted ? 'termsAccepted-error' : undefined}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#1A365D]"
+              />
+              <p>I have read and agree to Haqooq&apos;s <button type="button" onClick={() => setTermsOpen(true)} className="font-semibold text-[#1A365D] underline underline-offset-2">Terms and Conditions</button> and <a href="https://admin.haqooq.online/privacy" target="_blank" rel="noreferrer" className="font-semibold text-[#1A365D] underline underline-offset-2">Privacy Policy</a>.</p>
+            </div>
+            {errors.termsAccepted && <p id="termsAccepted-error" role="alert" className="mt-2 text-xs text-rose-600">{errors.termsAccepted}</p>}
+          </div>
           <div className="pt-2 flex flex-col gap-2">
             {role === 'lawyer' && step === 1 && <button type="button" onClick={() => { setStep(0); setErrors({}); }} className="text-sm font-semibold text-[#1A365D]">Back to account details</button>}
             <Button
@@ -343,6 +371,27 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin, initialRole = '
             </Button>
           </div>
         </form>
+
+        {termsOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3" onMouseDown={event => { if (event.target === event.currentTarget) setTermsOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="terms-title" className="max-h-[90vh] w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div><h2 id="terms-title" className="text-lg font-bold text-[#1A365D]">Terms and Conditions</h2><p className="mt-0.5 text-xs text-slate-500">Effective 16 December 2026 · Version {TERMS_VERSION}</p></div>
+              <button type="button" aria-label="Close Terms and Conditions" onClick={() => setTermsOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
+            </header>
+            <div className="max-h-[65vh] space-y-4 overflow-y-auto px-5 py-4 text-sm leading-relaxed text-slate-700">
+              <p>These Terms apply when you create or use a Haqooq account. By selecting the acceptance box and creating an account, you agree to follow them. If you do not agree, do not create an account.</p>
+              <section><h3 className="font-bold text-slate-900">1. Haqooq&apos;s role</h3><p>Haqooq helps clients find lawyers and supports case enquiries, proposals, communication and case updates. Haqooq is a technology platform, not a law firm, and does not provide legal advice or guarantee a particular result. Clients and lawyers make their own decisions about representation and fees.</p></section>
+              <section><h3 className="font-bold text-slate-900">2. Account information</h3><p>Provide accurate information, keep your sign-in details secure and use only your own account. Tell us if your contact details change or you suspect someone has accessed your account without permission.</p></section>
+              <section><h3 className="font-bold text-slate-900">3. Lawyer accounts</h3><p>Lawyers must provide accurate Bar Council and license information and current supporting documents when asked. Haqooq may review credentials and restrict marketplace access while an application is pending, rejected or under review. Verification is a platform review and is not a guarantee of ongoing license status or legal work quality.</p></section>
+              <section><h3 className="font-bold text-slate-900">4. Safe and lawful use</h3><p>Do not post false, unlawful, misleading, abusive or private information you are not entitled to share. Do not harass, threaten, impersonate, spam, manipulate reviews or misuse another person&apos;s case information. You are responsible for the content and documents you submit.</p></section>
+              <section><h3 className="font-bold text-slate-900">5. Cases, proposals and credits</h3><p>Clients should provide a truthful case summary and avoid sharing unnecessary sensitive details. Lawyers should submit genuine proposals relevant to the case. Credits are platform units used for eligible actions such as submitting bids; they are not cash and cannot be transferred. If a case is removed as spam, Haqooq will return one credit for each affected bid. Other refunds are handled according to the applicable purchase terms and support review.</p></section>
+              <section><h3 className="font-bold text-slate-900">6. Reports and account restrictions</h3><p>Users may report suspected misuse. Haqooq may review reports, remove content or suspend accounts where needed to protect users or comply with law. We will provide an account notice where appropriate. Contact support to ask about a restriction or request a review.</p></section>
+              <section><h3 className="font-bold text-slate-900">7. Privacy and service availability</h3><p>Our <a href="https://admin.haqooq.online/privacy" target="_blank" rel="noreferrer" className="font-semibold text-[#1A365D] underline">Privacy Policy</a> explains how account and case information is handled. We work to keep Haqooq available and secure but cannot promise uninterrupted access; features may change or be temporarily unavailable for maintenance or safety reasons.</p></section>
+              <section><h3 className="font-bold text-slate-900">8. Changes and contact</h3><p>We may update these Terms as the service changes. For material changes, we will provide notice in the app or ask you to accept the updated Terms. For help, contact Haqooq at {/** Keep contact details consistent with in-app support. */} <a href="tel:03139330041" className="font-semibold text-[#1A365D]">03139330041</a> or <a href="mailto:imujahidafridi@gmail.com" className="font-semibold text-[#1A365D]">imujahidafridi@gmail.com</a>.</p></section>
+            </div>
+            <footer className="flex justify-end border-t border-slate-200 p-4"><Button type="button" onClick={() => setTermsOpen(false)}>Close</Button></footer>
+          </section>
+        </div>}
 
         <div className="text-center text-xs sm:text-sm text-slate-500 pt-2 border-t border-slate-100">
           Already have an account?{' '}

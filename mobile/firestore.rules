@@ -63,6 +63,8 @@ service cloud.firestore {
           'experienceYears',
           'discoveryScore',
           'createdAt',
+          'termsAcceptedAt',
+          'termsVersion',
           'verifiedAt',
           'verifiedBy',
           'verificationMethod',

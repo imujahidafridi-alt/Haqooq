@@ -48,6 +48,8 @@ export interface RegistrationIntent {
   whatsapp?: string;
   barCouncil?: string;
   licenseNumber?: string;
+  termsAcceptedAt?: number;
+  termsVersion?: string;
   createdAt: number;
   expiresAt: number;
 }
@@ -114,6 +116,7 @@ export const recoverOrphanProfile = async (
     createdAt: now,
     ...(intent.phone ? { phone: intent.phone } : {}),
     ...(intent.whatsapp ? { whatsapp: intent.whatsapp } : {}),
+    ...(intent.termsAcceptedAt ? { termsAcceptedAt: intent.termsAcceptedAt, termsVersion: intent.termsVersion } : {}),
 
   };
 
@@ -143,8 +146,9 @@ export const registerUser = async (
   displayName: string,
   city?: string,
   specialization?: string[],
-  details?: { phone: string; whatsapp: string; barCouncil?: string; licenseNumber?: string }
+  details?: { phone: string; whatsapp: string; barCouncil?: string; licenseNumber?: string; termsAcceptedAt: number; termsVersion: string }
 ): Promise<UserProfile> => {
+  if (!details?.termsAcceptedAt || !details.termsVersion) throw new Error('Accept the Terms and Conditions before creating an account.');
   const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
   const user = result.user;
 
@@ -173,6 +177,8 @@ export const registerUser = async (
     id: user.uid,
     role,
     ...(details ? { phone: details.phone, whatsapp: details.whatsapp } : {}),
+    termsAcceptedAt: details.termsAcceptedAt,
+    termsVersion: details.termsVersion,
     email: user.email,
     displayName: displayName.trim(),
     photoURL: null,
@@ -230,8 +236,9 @@ export const loginUser = async (email: string, password: string): Promise<UserPr
 export const signInWithGoogle = async (
   role?: UserRole, 
   isSignUp: boolean = false,
-  lawyerMeta?: { city?: string; specialization?: string[]; phone?: string; whatsapp?: string; barCouncil?: string; licenseNumber?: string }
+  lawyerMeta?: { city?: string; specialization?: string[]; phone?: string; whatsapp?: string; barCouncil?: string; licenseNumber?: string; termsAcceptedAt?: number; termsVersion?: string }
 ): Promise<UserProfile> => {
+  if (isSignUp && (!lawyerMeta?.termsAcceptedAt || !lawyerMeta.termsVersion)) throw new Error('Accept the Terms and Conditions before creating an account.');
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   
@@ -286,6 +293,7 @@ export const signInWithGoogle = async (
     id: user.uid,
     role: assignedRole,
     ...(lawyerMeta?.phone ? { phone: lawyerMeta.phone, whatsapp: lawyerMeta.whatsapp } : {}),
+    ...(isSignUp && lawyerMeta?.termsAcceptedAt ? { termsAcceptedAt: lawyerMeta.termsAcceptedAt, termsVersion: lawyerMeta.termsVersion } : {}),
     email: user.email,
     displayName: user.displayName || (assignedRole === 'lawyer' ? 'Counselor' : 'Google User'),
     photoURL: user.photoURL || null,
