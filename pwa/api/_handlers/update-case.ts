@@ -1,6 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore';
-import { getAdminAuth, getAdminDb } from './_lib/firebaseAdmin.js';
-import { reconcileCancelledProposals } from './_lib/reconcileCancelledProposals.js';
+import { getAdminAuth, getAdminDb } from '../_lib/firebaseAdmin.js';
+import { reconcileCancelledProposals } from '../_lib/reconcileCancelledProposals.js';
 
 export default async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'no-store');

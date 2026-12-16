@@ -1,6 +1,6 @@
 import { del, list } from '@vercel/blob';
 import { FieldValue } from 'firebase-admin/firestore';
-import { getAdminAuth, getAdminDb } from './_lib/firebaseAdmin.js';
+import { getAdminAuth, getAdminDb } from '../_lib/firebaseAdmin.js';
 
 async function deleteFiles(prefix: string, token: string) {
   let cursor: string | undefined;

@@ -1,10 +1,10 @@
-import { getAdminAuth, getAdminDb } from './_lib/firebaseAdmin.js';
+import { getAdminAuth, getAdminDb } from '../_lib/firebaseAdmin.js';
 import {
   PublicProfileApiError,
   authenticateCaller,
   parseRequestedIds,
   readPublicProfiles,
-} from './_lib/publicProfiles.js';
+} from '../_lib/publicProfiles.js';
 
 export default async function handler(req: any, res: any) {
   res.setHeader('Access-Control-Allow-Origin', '*');

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { issueSignedToken, presignUrl } from '@vercel/blob';
-import { getAdminAuth, getAdminDb } from './_lib/firebaseAdmin.js';
+import { getAdminAuth, getAdminDb } from '../_lib/firebaseAdmin.js';
 
 const ALLOWED: Record<string, { access: 'public' | 'private'; maxSize: number; types: string[] }> = {
   avatar: { access: 'public', maxSize: 5 * 1024 * 1024 - 1, types: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] },

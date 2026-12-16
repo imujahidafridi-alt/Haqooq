@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { head } from '@vercel/blob';
-import { getAdminAuth, getAdminDb } from './_lib/firebaseAdmin.js';
+import { getAdminAuth, getAdminDb } from '../_lib/firebaseAdmin.js';
 
 const PACKS: Record<string, { credits: number; amount: number; name: string }> = {
   starter: { credits: 10, amount: 100, name: 'Starter Pack' },

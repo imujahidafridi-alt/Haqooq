@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { del, head } from '@vercel/blob';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
-import { getAdminApp, getAdminAuth, getAdminDb } from './_lib/firebaseAdmin.js';
-import { BAR_COUNCILS } from '../src/constants/barCouncils.js';
-import { isValidLicenseNumber, isValidVerificationDate } from '../src/features/lawyer/verificationPolicy.js';
+import { getAdminApp, getAdminAuth, getAdminDb } from '../_lib/firebaseAdmin.js';
+import { BAR_COUNCILS } from '../../src/constants/barCouncils.js';
+import { isValidLicenseNumber, isValidVerificationDate } from '../../src/features/lawyer/verificationPolicy.js';
 
 const ALLOWED_LEVELS = new Set(['lower_court', 'high_court', 'supreme_court']);
 const ALLOWED_COUNCILS = new Set<string>(BAR_COUNCILS);

@@ -11,16 +11,16 @@ vi.mock('../api/_lib/firebaseAdmin.js', async () => {
 });
 vi.mock('@vercel/blob', () => ({ list: async () => ({ blobs: [], hasMore: false }), del: async () => undefined, head: async () => ({}) }));
 
-import submitBid from '../api/submit-proposal';
-import acceptProposal from '../api/accept-proposal';
-import updateProposal from '../api/update-proposal';
-import submitPurchase from '../api/submit-credit-purchase';
-import submitRating from '../api/submit-rating';
-import submitReport from '../api/submit-report';
-import updateCase from '../api/update-case';
-import getCaseProposals from '../api/case-proposals';
-import deleteAccount from '../api/delete-account';
-import submitLawyerVerification from '../api/lawyer-verification-submit';
+import submitBid from '../api/_handlers/submit-proposal';
+import acceptProposal from '../api/_handlers/accept-proposal';
+import updateProposal from '../api/_handlers/update-proposal';
+import submitPurchase from '../api/_handlers/submit-credit-purchase';
+import submitRating from '../api/_handlers/submit-rating';
+import submitReport from '../api/_handlers/submit-report';
+import updateCase from '../api/_handlers/update-case';
+import getCaseProposals from '../api/_handlers/case-proposals';
+import deleteAccount from '../api/_handlers/delete-account';
+import submitLawyerVerification from '../api/_handlers/lawyer-verification-submit';
 import { applySpamRefunds, planSpamRefunds } from '../../web/lib/server/spamRefunds';
 
 vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });

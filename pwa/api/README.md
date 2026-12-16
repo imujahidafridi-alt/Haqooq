@@ -52,7 +52,9 @@ service-unavailable message.
 
 ## Deployment
 
-Vercel detects `api/*.ts` automatically. The SPA rewrite in `vercel.json`
-excludes `/api/` so API requests are not rewritten to `index.html`. The local
-Vite dev server routes these paths through `vite.config.ts` so they can be
-tested with `npm run dev`.
+Vercel detects `api/*.ts` automatically. All handlers live in `api/_handlers/`
+and are dispatched through the single `api/[...path].ts` function so the project
+stays within the Vercel Hobby plan's 12-function limit. The SPA rewrite in
+`vercel.json` excludes `/api/` so API requests are not rewritten to `index.html`.
+The local Vite dev server routes `/api/` through `api/_lib/router.ts` so the
+endpoints can be tested with `npm run dev`.

@@ -1,5 +1,5 @@
 import { FieldPath, Query } from 'firebase-admin/firestore';
-import { getAdminAuth, getAdminDb } from './_lib/firebaseAdmin.js';
+import { getAdminAuth, getAdminDb } from '../_lib/firebaseAdmin.js';
 
 const PAGE_SIZE = 25;
 const QUERY_CHUNK_SIZE = 50;

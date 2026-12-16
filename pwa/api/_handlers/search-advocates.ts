@@ -1,10 +1,10 @@
-import { getAdminAuth, getAdminDb } from './_lib/firebaseAdmin.js';
+import { getAdminAuth, getAdminDb } from '../_lib/firebaseAdmin.js';
 import {
   PUBLIC_USER_FIELD_PATHS,
   PublicProfileApiError,
   authenticateCaller,
   buildPublicProfile,
-} from './_lib/publicProfiles.js';
+} from '../_lib/publicProfiles.js';
 
 interface PublicAdvocateSummary {
   id: string;

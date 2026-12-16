@@ -17,14 +17,14 @@ export default defineConfig(({ mode }) => {
       configureServer(server) {
         server.middlewares.use(async (req, res, next) => {
           const path = req.url?.split('?')[0];
-          if (path !== '/api/blob-token' && path !== '/api/blob-read' && path !== '/api/lawyer-verification-submit' && path !== '/api/submit-proposal' && path !== '/api/accept-proposal' && path !== '/api/submit-credit-purchase' && path !== '/api/submit-rating' && path !== '/api/delete-account' && path !== '/api/submit-report' && path !== '/api/update-case' && path !== '/api/case-proposals' && path !== '/api/my-proposals' && path !== '/api/update-proposal' && path !== '/api/public-profile' && path !== '/api/search-advocates') return next();
+          if (!path?.startsWith('/api/')) return next();
           try {
             let body = '';
             for await (const chunk of req) {
               body += chunk.toString();
               if (body.length > 65536) { res.statusCode = 413; res.end(); return; }
             }
-            const handler = (await server.ssrLoadModule(`/api/${path.slice('/api/'.length)}.ts`)).default;
+            const handler = (await server.ssrLoadModule('/api/_lib/router.ts')).default;
             const requestUrl = new URL(req.url || '/', 'http://localhost');
             const request = Object.assign(req, {
               body: body ? JSON.parse(body) : {},

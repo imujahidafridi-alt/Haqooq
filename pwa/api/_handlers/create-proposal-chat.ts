@@ -1,5 +1,5 @@
-import { getAdminAuth, getAdminDb } from './_lib/firebaseAdmin.js';
-import { getProposalChatId } from './_lib/proposalChat.js';
+import { getAdminAuth, getAdminDb } from '../_lib/firebaseAdmin.js';
+import { getProposalChatId } from '../_lib/proposalChat.js';
 
 export default async function handler(req: any, res: any) {
   res.setHeader('Access-Control-Allow-Origin', '*');
