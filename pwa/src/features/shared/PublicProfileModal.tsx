@@ -7,8 +7,7 @@ import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ReportModal } from './ReportModal';
-import { db } from '../../lib/firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { getPublicProfile } from '../../services/publicProfileService';
 import {
   COURT_LEVEL_LABELS,
   CONSULTATION_MODE_LABELS,
@@ -51,15 +50,8 @@ export const PublicProfileModal: React.FC<Props> = ({
       setLoading(true);
       setProfile(null);
       try {
-        const snap = await getDoc(doc(db, 'public_profiles', userId));
-        if (snap.exists()) {
-          const data = snap.data();
-          if (data.role !== 'lawyer' || data.status !== 'verified') {
-            addToast('This lawyer profile is not publicly available.', 'warning');
-            onClose();
-            return;
-          }
-
+        const data = await getPublicProfile(userId);
+        if (data && data.role === 'lawyer' && data.status === 'verified') {
           const courtLevels = Array.isArray(data.courtLevels)
             ? data.courtLevels.filter(
                 (level: unknown): level is CourtLevel =>
@@ -76,7 +68,7 @@ export const PublicProfileModal: React.FC<Props> = ({
             : [];
 
           setProfile({
-            id: snap.id,
+            id: data.id,
             displayName: data.displayName || 'Advocate',
             photoURL: data.photoURL || null,
             city: data.city || 'Pakistan',
@@ -103,6 +95,9 @@ export const PublicProfileModal: React.FC<Props> = ({
             courtLevels,
             consultationModes,
           });
+        } else if (data?.role === 'lawyer') {
+          addToast('This lawyer profile is not publicly available.', 'warning');
+          onClose();
         } else {
           addToast('Advocate profile not found', 'error');
           onClose();
@@ -129,9 +124,9 @@ export const PublicProfileModal: React.FC<Props> = ({
 
     setIsInitiating(true);
     try {
-      // Confirm advocate is still verified in Firestore
-      const freshSnap = await getDoc(doc(db, 'public_profiles', profile!.id));
-      if (!freshSnap.exists() || freshSnap.data()?.status !== 'verified') {
+      // Confirm advocate is still verified and publicly listed.
+      const freshProfile = await getPublicProfile(profile!.id, { forceRefresh: true });
+      if (freshProfile?.role !== 'lawyer' || freshProfile.status !== 'verified') {
         addToast('This advocate is currently not accepting new consultations', 'warning');
         setIsInitiating(false);
         return;

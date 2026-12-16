@@ -13,6 +13,7 @@ import { runTransaction,
   Unsubscribe 
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { getPublicProfile } from './publicProfileService';
 import { ChatThread, LegalCase, ChatMessage } from '../types/models';
 import { toChatDate } from '../utils/chatDate';
 export type { ChatThread, ChatMessage };
@@ -27,8 +28,14 @@ export interface ChatParticipantProfile {
 export const getUserProfile = async (userId: string): Promise<ChatParticipantProfile | null> => {
   if (!userId) return null;
   try {
-    const d = await getDoc(doc(db, 'public_profiles', userId));
-    return d.exists() ? ({ id: d.id, ...d.data() } as ChatParticipantProfile) : null;
+    const profile = await getPublicProfile(userId);
+    if (!profile) return null;
+    return {
+      id: profile.id,
+      role: profile.role,
+      displayName: profile.displayName,
+      photoURL: profile.photoURL,
+    };
   } catch (error) {
     console.warn('[chatService] getUserProfile failed:', error);
     return null;

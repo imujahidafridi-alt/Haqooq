@@ -1,7 +1,8 @@
-import { collection, query, where, getDocs, addDoc, orderBy, getDoc, doc, limit, startAfter, QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
+import { collection, query, where, getDocs, addDoc, orderBy, limit, startAfter, QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../../../services/firebaseConfig';
 import { LegalCase } from '../../../types/models';
+import { getPublicProfiles } from '../../../services/publicProfileService';
 
 const PROPOSAL_API_URL = (process.env.EXPO_PUBLIC_PROPOSAL_API_URL || 'https://www.haqooq.online').replace(/\/+$/, '');
 
@@ -133,25 +134,26 @@ export const getOpenCases = async (
     );
 
     const querySnapshot = await getDocs(q);
-    const cases: LegalCase[] = [];
+    const cases: LegalCase[] = querySnapshot.docs.map(
+      (document) => ({ ...(document.data() as LegalCase), id: document.id })
+    );
 
-    for (const document of querySnapshot.docs) {
-      const data = document.data() as LegalCase;
+    const clientIdsToResolve = cases
+      .filter((item) => (!item.clientName || item.clientName === 'Unknown Client') && item.clientId)
+      .map((item) => item.clientId);
 
-      // Dynamic Backfill logic for old cases missing a name
-      if (!data.clientName || data.clientName === 'Unknown Client') {
-        try {
-          const userDoc = await getDoc(doc(db, 'public_profiles', data.clientId));
-          if (userDoc.exists()) {
-            const userData = userDoc.data();
-            data.clientName = userData.displayName || userData.name || userData.email || 'Anonymous Client';
+    if (clientIdsToResolve.length > 0) {
+      try {
+        const profiles = await getPublicProfiles(clientIdsToResolve);
+        for (const item of cases) {
+          if (!item.clientName || item.clientName === 'Unknown Client') {
+            const displayName = profiles[item.clientId]?.displayName;
+            if (displayName) item.clientName = displayName;
           }
-        } catch (e) {
-          console.warn("Could not fetch old user profile for case.");
         }
+      } catch (error) {
+        console.warn('Could not fetch old user profile for case.');
       }
-
-      cases.push({ ...data, id: document.id });
     }
 
     return {

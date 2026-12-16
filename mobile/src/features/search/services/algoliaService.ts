@@ -1,7 +1,6 @@
 import { PublicLawyerProfile } from '../../../types/models';
-import { collection, query, where, getDocs } from 'firebase/firestore';
-import { db } from '../../../services/firebaseConfig';
-import { searchFiltersSchema, publicLawyerProfileSchema } from '../../../types/schemas';
+import { searchFiltersSchema } from '../../../types/schemas';
+import { searchPublicAdvocates } from '../../../services/publicProfileService';
 
 export interface SearchFilters {
   query: string;
@@ -40,33 +39,8 @@ export const calculateDiscoveryScore = (
 };
 
 /**
- * Deterministic comparison helper applying strict tie-breaking across all sorting modes.
- */
-const compareAdvocates = (
-  a: PublicLawyerProfile, 
-  b: PublicLawyerProfile, 
-  sortBy: 'recommended' | 'rating'
-): number => {
-  if (sortBy === 'recommended' && Boolean(a.isPremium) !== Boolean(b.isPremium)) {
-    return a.isPremium ? -1 : 1;
-  }
-  if (sortBy === 'rating') {
-    if (b.rating !== a.rating) return b.rating - a.rating;
-    if (b.ratingCount !== a.ratingCount) return b.ratingCount - a.ratingCount;
-    return a.id.localeCompare(b.id);
-  }
-
-  // 'recommended' default:
-  if (b.discoveryScore !== a.discoveryScore) return b.discoveryScore - a.discoveryScore;
-  if (b.rating !== a.rating) return b.rating - a.rating;
-  if (b.ratingCount !== a.ratingCount) return b.ratingCount - a.ratingCount;
-  return a.id.localeCompare(b.id);
-};
-
-/**
  * Executes paginated advocate discovery against verified records.
- * Enforces verified-only security invariant, sanitizes PII, applies deterministic ranking,
- * and paginates with exact boundaries.
+ * Enforces verified-only security invariants and sanitizes PII server-side.
  */
 export const searchAdvocatesPaginated = async (
   rawFilters: Partial<SearchFilters> = {}
@@ -77,78 +51,20 @@ export const searchAdvocatesPaginated = async (
       ...rawFilters,
     });
 
-    const pageSize = filters.pageSize || 15;
-    const page = filters.page || 0;
-
-    // Strict verified-only server query:
-    const q = query(
-      collection(db, 'public_profiles'),
-      where('role', '==', 'lawyer'),
-      where('status', '==', 'verified')
-    );
-
-    const snapshot = await getDocs(q);
-    let allMatches: PublicLawyerProfile[] = [];
-
-    snapshot.forEach((document) => {
-      const data = document.data();
-      const raw = {
-        id: document.id,
-        displayName: data.displayName || 'Advocate',
-        photoURL: data.photoURL || null,
-        city: data.city || 'Pakistan',
-        specialization: Array.isArray(data.specialization) ? data.specialization : [],
-        rating: typeof data.rating === 'number' ? data.rating : 0,
-        ratingCount: typeof data.ratingCount === 'number' ? data.ratingCount : 0,
-        isPremium: Boolean(data.isPremium),
-        discoveryScore: calculateDiscoveryScore(data.rating, data.ratingCount),
-        status: 'verified' as const,
-      };
-
-      const parsed = publicLawyerProfileSchema.safeParse(raw);
-      if (parsed.success) {
-        allMatches.push(parsed.data as PublicLawyerProfile);
-      }
+    const result = await searchPublicAdvocates({
+      query: filters.query,
+      category: filters.category,
+      city: filters.city,
+      sortBy: filters.sortBy,
+      page: filters.page,
+      pageSize: filters.pageSize,
     });
 
-    // Client-side text matching & facet filtering
-    if (filters.query.trim()) {
-      const qLower = filters.query.toLowerCase().trim();
-      allMatches = allMatches.filter((advocate) => {
-        const nameMatch = advocate.displayName.toLowerCase().includes(qLower);
-        const cityMatch = advocate.city.toLowerCase().includes(qLower);
-        const specMatch = advocate.specialization.some((s) => s.toLowerCase().includes(qLower));
-        return nameMatch || cityMatch || specMatch;
-      });
-    }
-
-    if (filters.category && filters.category !== 'All') {
-      const catLower = filters.category.toLowerCase().trim();
-      allMatches = allMatches.filter((advocate) =>
-        advocate.specialization.some((s) => s.toLowerCase().includes(catLower))
-      );
-    }
-
-    if (filters.city && filters.city.trim()) {
-      const cityLower = filters.city.toLowerCase().trim();
-      allMatches = allMatches.filter((advocate) =>
-        advocate.city.toLowerCase() === cityLower
-      );
-    }
-
-    // Apply strict deterministic sorting with tie-breakers:
-    allMatches.sort((a, b) => compareAdvocates(a, b, filters.sortBy));
-
-    const totalCount = allMatches.length;
-    const startIndex = page * pageSize;
-    const paginatedItems = allMatches.slice(startIndex, startIndex + pageSize);
-    const hasMore = startIndex + pageSize < totalCount;
-
     return {
-      advocates: paginatedItems,
-      totalCount,
-      page,
-      hasMore,
+      advocates: result.advocates as PublicLawyerProfile[],
+      totalCount: result.totalCount,
+      page: result.page,
+      hasMore: result.hasMore,
     };
   } catch (error) {
     console.error('[DiscoveryService Error] Failed to search advocates:', error);

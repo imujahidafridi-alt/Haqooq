@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, StyleSheet, Text, ActivityIndicator, ScrollView, Alert, TouchableOpacity } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
-import { getDoc, doc } from 'firebase/firestore';
-import { db } from '../../../services/firebaseConfig';
+import { getPublicProfile } from '../../../services/publicProfileService';
 import { CourtLevel, UserStatus } from '../../../types/models';
 import {
   CONSULTATION_MODE_LABELS,
@@ -44,22 +43,22 @@ export const PublicProfileScreen = () => {
 
     const fetchProfile = async () => {
       try {
-        const source = userId === currentUser?.id ? 'users' : 'public_profiles';
-        const userDoc = await getDoc(doc(db, source, userId));
-        if (userDoc.exists()) {
-          const data = userDoc.data();
-          
+        const data = await getPublicProfile(userId);
+        if (data) {
           if (data.role === 'lawyer') {
             const validStatuses: UserStatus[] = ['pending', 'under_review', 'more_info', 'verified', 'rejected', 'suspended'];
-            const status: UserStatus = validStatuses.includes(data.status) ? data.status : 'pending';
-            if (status !== 'verified' && currentUser?.id !== userDoc.id) {
+            const status: UserStatus =
+              typeof data.status === 'string' && validStatuses.includes(data.status as UserStatus)
+                ? (data.status as UserStatus)
+                : 'pending';
+            if (status !== 'verified' && currentUser?.id !== data.id) {
               setProfileUnavailable(true);
               return;
             }
 
-            // Validate & sanitize via strict public projection (Zero PII exposed)
+            // Public projection is already sanitized and PII-free on the server.
             const rawPublic = {
-              id: userDoc.id,
+              id: data.id,
               displayName: data.displayName || 'Advocate',
               photoURL: data.photoURL || null,
               city: data.city || 'Pakistan',
@@ -99,22 +98,23 @@ export const PublicProfileScreen = () => {
 
             const parsed = status === 'verified' ? publicLawyerProfileSchema.safeParse(rawPublic) : null;
             if (parsed?.success) {
-              setProfile({ ...parsed.data, role: 'lawyer', createdAt: data.createdAt });
+              setProfile({ ...parsed.data, role: 'lawyer', createdAt: undefined });
             } else {
-              setProfile({ ...rawPublic, role: 'lawyer', createdAt: data.createdAt });
+              setProfile({ ...rawPublic, role: 'lawyer', createdAt: undefined });
             }
           } else if (data.role === 'client') {
-            // Client profile view (Sanitized: only name and join date)
+            // Client profile view (Sanitized: only name and avatar)
             setProfile({
-              id: userDoc.id,
+              id: data.id,
               displayName: data.displayName || 'Client',
               photoURL: data.photoURL || null,
               role: 'client',
               status: data.status,
-              createdAt: data.createdAt,
+              createdAt: undefined,
             });
           } else {
             setProfileUnavailable(true);
+            return;
           }
 
           navigation.setOptions({ title: data.displayName || 'Profile' });
@@ -146,9 +146,9 @@ export const PublicProfileScreen = () => {
     setIsInitiating(true);
 
     try {
-      // Real-time liveness check: confirm advocate is still verified in Firestore
-      const freshCheck = await getDoc(doc(db, 'public_profiles', profile.id));
-      if (!freshCheck.exists() || freshCheck.data()?.status !== 'verified') {
+      // Real-time liveness check: confirm advocate is still publicly verified.
+      const freshProfile = await getPublicProfile(profile.id, { forceRefresh: true });
+      if (!freshProfile || freshProfile.role !== 'lawyer' || freshProfile.status !== 'verified') {
         Alert.alert(
           'Advocate Unavailable',
           'This advocate is currently not accepting new consultations or their credentials are under review.'

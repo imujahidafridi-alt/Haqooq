@@ -4,8 +4,6 @@ import {
   where,
   getDocs,
   orderBy,
-  getDoc,
-  doc,
   limit,
   startAfter,
   QueryDocumentSnapshot,
@@ -13,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { LegalCase } from '../types/models';
+import { getPublicProfiles } from './publicProfileService';
 
 export interface ProposalResult {
   success: boolean;
@@ -76,23 +75,26 @@ export const getOpenCases = async (
   );
 
   const querySnapshot = await getDocs(q);
-  const cases: LegalCase[] = [];
+  const cases: LegalCase[] = querySnapshot.docs.map(
+    (document) => ({ ...(document.data() as LegalCase), id: document.id })
+  );
 
-  for (const document of querySnapshot.docs) {
-    const data = document.data() as LegalCase;
+  const clientIdsToResolve = cases
+    .filter((item) => (!item.clientName || item.clientName === 'Unknown Client') && item.clientId)
+    .map((item) => item.clientId);
 
-    // Backfill anonymous/missing names
-    if (!data.clientName || data.clientName === 'Unknown Client') {
-      try {
-        const userDoc = await getDoc(doc(db, 'public_profiles', data.clientId));
-        if (userDoc.exists()) {
-          const u = userDoc.data();
-          data.clientName = u.displayName || 'Client';
+  if (clientIdsToResolve.length > 0) {
+    try {
+      const profiles = await getPublicProfiles(clientIdsToResolve);
+      for (const item of cases) {
+        if (!item.clientName || item.clientName === 'Unknown Client') {
+          const displayName = profiles[item.clientId]?.displayName;
+          if (displayName) item.clientName = displayName;
         }
-      } catch (e) {}
+      }
+    } catch (error) {
+      console.warn('[marketplaceService] Could not resolve client names:', error);
     }
-
-    cases.push({ ...data, id: document.id });
   }
 
   return {

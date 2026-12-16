@@ -5,6 +5,7 @@ import { Avatar } from '../../components/common/Avatar';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ChatRoomView } from './ChatRoomView';
 import { chatService, ChatThread } from '../../services/chatService';
+import { getPublicProfiles } from '../../services/publicProfileService';
 import { formatInboxTimestamp } from '../../utils/chatDate';
 import {
   MessageSquare,
@@ -52,7 +53,7 @@ export const InboxView: React.FC<Props> = ({ initialChatId, initialChatTitle }) 
   useEffect(() => {
     detailsCache.current.clear();
     setConversationDetails({});
-  }, [user?.id]);
+  }, [user?.id, retryToken]);
 
   useEffect(() => {
     if (!user?.id) {
@@ -72,7 +73,13 @@ export const InboxView: React.FC<Props> = ({ initialChatId, initialChatTitle }) 
         setIsLoading(false);
         setLoadError(false);
 
-        void Promise.all(chatThreads.map(async (thread) => {
+        const participantIds = chatThreads
+          .map((thread) => thread.participants?.find((id) => id !== user.id))
+          .filter((id): id is string => Boolean(id));
+
+        void getPublicProfiles(participantIds)
+          .catch(() => undefined)
+          .then(() => Promise.all(chatThreads.map(async (thread) => {
           const cached = detailsCache.current.get(thread.id);
           if (cached) return [thread.id, await cached] as const;
 
@@ -98,7 +105,7 @@ export const InboxView: React.FC<Props> = ({ initialChatId, initialChatTitle }) 
           });
           detailsCache.current.set(thread.id, detailsPromise);
           return [thread.id, await detailsPromise] as const;
-        })).then((entries) => {
+        }))).then((entries) => {
           if (active) setConversationDetails(Object.fromEntries(entries));
         }).catch((error) => {
           console.warn('[InboxView] Could not load conversation details:', error);

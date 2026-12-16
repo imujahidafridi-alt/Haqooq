@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TextInput, Alert, ActivityIndicator } from 'react-native';
-import { collection, query, where, onSnapshot, doc, getDoc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db } from '../../../services/firebaseConfig';
+import { getPublicProfiles } from '../../../services/publicProfileService';
 import { updateCase } from '../../client/services/caseService';
 import { LegalCase } from '../../../types/models';
 import { useAuthStore } from '../../../store/authStore';
@@ -46,24 +47,31 @@ export const LawyerCasesScreen: React.FC<Props> = ({ navigation }) => {
         }
 
         // ASYNC HYDRATION PASS (Runs in background)
-        const hydratedCases = await Promise.all(
-          caseData.map(async (c) => {
-            const caseCopy = { ...c }; // Immutable copy
-            if (!caseCopy.clientName || caseCopy.clientName === 'Unknown Client' || caseCopy.clientName === 'Anonymous Client') {
-               // Fast pass memory cache check first to save DB reads limit
-              try {
-                if (caseCopy.clientId) {
-                  const userDoc = await getDoc(doc(db, 'public_profiles', caseCopy.clientId));
-                  if (userDoc.exists()) {
-                    const userData = userDoc.data();
-                    caseCopy.clientName = userData.displayName || userData.name || userData.email || 'Anonymous Person';
-                  }
-                }
-              } catch (e) {}
-            }
-            return caseCopy;
-          })
-        );
+        const missingClientIds = caseData
+          .filter((item) => (!item.clientName || item.clientName === 'Unknown Client' || item.clientName === 'Anonymous Client') && item.clientId)
+          .map((item) => item.clientId);
+
+        let profiles: Record<string, { displayName: string }> = {};
+        if (missingClientIds.length > 0) {
+          try {
+            profiles = await getPublicProfiles(missingClientIds);
+          } catch (e) {
+            profiles = {};
+          }
+        }
+
+        const hydratedCases = caseData.map((item) => {
+          const caseCopy = { ...item }; // Immutable copy
+          if (
+            !caseCopy.clientName ||
+            caseCopy.clientName === 'Unknown Client' ||
+            caseCopy.clientName === 'Anonymous Client'
+          ) {
+            const displayName = caseCopy.clientId ? profiles[caseCopy.clientId]?.displayName : undefined;
+            if (displayName) caseCopy.clientName = displayName;
+          }
+          return caseCopy;
+        });
         
         // Prevent unnecessary re-renders if nothing changed via JSON string comparison mapping
         if (JSON.stringify(caseData) !== JSON.stringify(hydratedCases)) {

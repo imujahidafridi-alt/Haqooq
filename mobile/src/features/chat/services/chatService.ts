@@ -1,6 +1,7 @@
 import { runTransaction, collection, query, orderBy, onSnapshot, doc, updateDoc, serverTimestamp, limit, startAfter, where, getDocs, increment, getDoc } from 'firebase/firestore';
 import { db } from '../../../services/firebaseConfig';
 import { ChatThread, LegalCase } from '../../../types/models';
+import { getPublicProfile } from '../../../services/publicProfileService';
 
 export interface ChatParticipantProfile {
   id: string;
@@ -23,8 +24,14 @@ export interface ChatMessage {
 export const getUserProfile = async (userId: string): Promise<ChatParticipantProfile | null> => {
   if (!userId) return null;
   try {
-    const d = await getDoc(doc(db, 'public_profiles', userId));
-    return d.exists() ? ({ id: d.id, ...d.data() } as ChatParticipantProfile) : null;
+    const profile = await getPublicProfile(userId);
+    if (!profile) return null;
+    return {
+      id: profile.id,
+      role: profile.role,
+      displayName: profile.displayName,
+      photoURL: profile.photoURL,
+    };
   } catch (error) {
     return null;
   }
